@@ -27,6 +27,7 @@ install -m 644 "$P/icon.png" /usr/share/sfwallhaven/icon.png
 install -m 644 "$P/sfwallhaven.desktop" /usr/share/applications/sfwallhaven.desktop
 install -m 644 "$P/sfwallhaven.service" /usr/lib/systemd/user/sfwallhaven.service
 rm -rf "$S"
+su defaultuser -s /bin/sh -c 'export XDG_RUNTIME_DIR=/run/user/100000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/100000/dbus/user_bus_socket; systemctl --user daemon-reload; systemctl --user enable --now sfwallhaven' >/dev/null 2>&1 || echo "start it as your user: systemctl --user enable --now sfwallhaven"
 echo installed
 # then, as defaultuser:
 #   systemctl --user daemon-reload && systemctl --user restart sfwallhaven
