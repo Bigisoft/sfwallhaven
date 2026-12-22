@@ -3,7 +3,7 @@ Description=Wallhaven wallpaper changer
 After=post-user-session.target ambienced.service
 
 [Service]
-ExecStart=/usr/local/bin/sfwallhaven
+ExecStart=/usr/bin/sfwallhaven
 Restart=on-failure
 RestartSec=30
 

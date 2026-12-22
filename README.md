@@ -16,16 +16,13 @@ Everything is set in the **Wallhaven** app in your app grid. By default only saf
 
 ## Install
 
-You need a Jolla phone with Sailfish OS 5.x and **Developer mode** turned on (Settings > Developer tools) with a root password set. Then, in the Terminal app:
+1. On your Jolla phone, allow apps from outside the Jolla Store: **Settings > Security > Untrusted software** and turn it on.
+2. Download the latest **sfwallhaven-...aarch64.rpm** from the [Releases page](https://github.com/Bigisoft/sfwallhaven/releases/latest) on the phone.
+3. Tap the downloaded file (in the browser's downloads or the File Manager) and confirm **Install**.
 
-```sh
-cd ~/Downloads
-curl -LO https://github.com/Bigisoft/sfwallhaven/releases/latest/download/sfwallhaven-aarch64.tar.gz
-tar xzf sfwallhaven-aarch64.tar.gz && chmod 700 sfwallhaven
-devel-su sh sfwallhaven/install.sh "$PWD/sfwallhaven"
-```
+Then open **Wallhaven** from the app grid and choose a schedule.
 
-`devel-su` asks for your root password. Then open **Wallhaven** from the app grid and choose a schedule.
+**Updating:** download the newer RPM from the Releases page and tap it; your settings, favorites and history are kept.
 
 ## How it works (technical)
 
@@ -52,7 +49,7 @@ devel-su sh sfwallhaven/install.sh "$PWD/sfwallhaven"
 
 | Part | Where |
 |---|---|
-| `daemon/` (Go, static linux/arm64) | `/usr/local/bin/sfwallhaven`, run by the systemd user unit `sfwallhaven.service` (`post-user-session.target`) |
+| `daemon/` (Go, static linux/arm64) | `/usr/bin/sfwallhaven`, run by the systemd user unit `/usr/lib/systemd/user/sfwallhaven.service` (`post-user-session.target`) |
 | `app/qml/sfwallhaven.qml` | `/usr/share/sfwallhaven/qml/`, launched with `sailfish-qml sfwallhaven` (not sandboxed) |
 | `app/sfwallhaven.desktop`, `app/icon.png` | `/usr/share/applications/`, `/usr/share/sfwallhaven/` |
 
@@ -64,21 +61,24 @@ devel-su sh sfwallhaven/install.sh "$PWD/sfwallhaven"
 
 ### Requirements
 
-Sailfish OS 5.x on aarch64 (uses `com.jolla.ambienced`). Root for the install only; the service runs as your user.
+Sailfish OS 5.x on aarch64 (uses `com.jolla.ambienced`). Untrusted software allowed for the install; Developer mode is not needed. The service runs as your user.
 
-### Build from source
+### Packaging and building from source
 
-```powershell
-cd daemon
-$env:CGO_ENABLED='0'; $env:GOOS='linux'; $env:GOARCH='arm64'
-go build -trimpath -ldflags '-s -w' -o sfwallhaven .
-```
+Wallhaven is an RPM (`rpm/sfwallhaven.spec`) built by GitHub Actions (`.github/workflows/rpm.yml`): a pushed version tag cross-compiles the service in `daemon/` (`CGO_ENABLED=0 GOOS=linux GOARCH=arm64`) and runs `rpmbuild --target aarch64` on Ubuntu, then attaches the RPM to the release. The package installs `/usr/bin/sfwallhaven`, the user unit `/usr/lib/systemd/user/sfwallhaven.service`, the app under `/usr/share/sfwallhaven` and its desktop file. At install the unit is enabled for every user with `systemctl --global enable` (a link in `/etc/systemd/user`) and started in the running session with `systemctl-user`; removal stops and disables it the same way. Installing it over an older script install stops the old service, removes `/usr/local/bin/sfwallhaven` and the old per-user enable link, and keeps your settings and pictures.
 
-To install your build, put `daemon/sfwallhaven`, `app/qml/sfwallhaven.qml`, `app/icon.png`, `app/sfwallhaven.desktop`, `app/systemd/sfwallhaven.service` and `install.sh` in one folder, `chmod 700` it, copy it to the phone and run `install.sh` on it as above.
+To build locally on Linux, install `rpm` and Go, then follow the steps in the workflow file.
 
 ## Uninstall
 
-`devel-su sh uninstall.sh` (see the script for what it removes).
+Pick another ambience in **Settings** first if you like (kept Wallhaven ambiences can be removed there). Then long-press **Wallhaven** in the app grid and tap the **X**, or in the Terminal: `devel-su pkcon remove sfwallhaven`. This stops the service and removes the app.
+
+Your settings, favorites and downloaded pictures stay in your home folder. To remove them too, run as your normal user (not root):
+
+```sh
+dconf reset -f /apps/sfwallhaven/
+rm -rf ~/.local/share/sfwallhaven
+```
 
 ## License
 
