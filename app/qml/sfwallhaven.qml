@@ -141,8 +141,8 @@ ApplicationWindow {
 
                         Image {
                             anchors.centerIn: parent
-                            height: parent.contentHeight
-                            width: parent.width - 2 * Theme.horizontalPageMargin
+                            height: current.contentHeight
+                            width: current.width - 2 * Theme.horizontalPageMargin
                             fillMode: Image.PreserveAspectFit
                             asynchronous: true
                             sourceSize.height: height
