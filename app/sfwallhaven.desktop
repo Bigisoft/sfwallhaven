@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wallhaven
+Comment=Rotating Wallhaven wallpapers
+Icon=/usr/share/sfwallhaven/icon.png
+Exec=sailfish-qml sfwallhaven
+X-Nemo-Application-Type=silica-qt5
+
+[X-Sailjail]
+Sandboxing=Disabled

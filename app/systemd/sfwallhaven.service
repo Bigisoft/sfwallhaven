@@ -1,0 +1,11 @@
+[Unit]
+Description=Wallhaven wallpaper changer
+After=post-user-session.target ambienced.service
+
+[Service]
+ExecStart=/usr/local/bin/sfwallhaven
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=post-user-session.target
