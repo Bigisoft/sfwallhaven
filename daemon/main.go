@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -199,6 +200,17 @@ func loadState() *state {
 	if b, err := os.ReadFile(stateFile); err == nil {
 		_ = json.Unmarshal(b, st)
 	}
+	// drop anything with an id that could not have come from Wallhaven
+	clean := func(l []entry) []entry {
+		out := l[:0]
+		for _, e := range l {
+			if validID.MatchString(e.ID) {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	st.Entries, st.Favorites, st.Queue = clean(st.Entries), clean(st.Favorites), clean(st.Queue)
 	return st
 }
 
@@ -295,9 +307,30 @@ type searchResult struct {
 	} `json:"meta"`
 }
 
-var client = &http.Client{Timeout: 90 * time.Second}
+// validID: Wallhaven ids are short alphanumeric strings; they end up in
+// file names, so anything else is refused.
+var validID = regexp.MustCompile(`^[A-Za-z0-9]{1,16}$`)
+
+// allowedURL accepts only https URLs on wallhaven.cc and its subdomains.
+func allowedURL(u *url.URL) bool {
+	h := strings.ToLower(u.Hostname())
+	return u.Scheme == "https" && (h == "wallhaven.cc" || strings.HasSuffix(h, ".wallhaven.cc"))
+}
+
+var client = &http.Client{
+	Timeout: 90 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || !allowedURL(req.URL) {
+			return errors.New("redirect outside wallhaven.cc refused")
+		}
+		return nil
+	},
+}
 
 func get(u string) (*http.Response, error) {
+	if pu, err := url.Parse(u); err != nil || !allowedURL(pu) {
+		return nil, errors.New("refused a download outside wallhaven.cc")
+	}
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return nil, err
@@ -386,6 +419,9 @@ func pick(s settings, st *state) (*wallpaper, error) {
 	var fallback *wallpaper
 	for i := range r.Data {
 		w := &r.Data[i]
+		if !validID.MatchString(w.ID) {
+			continue
+		}
 		if (s.portrait && w.DimY <= w.DimX) || w.ID == st.ID || contains(st.Blocked, w.ID) || find(st.Queue, w.ID) >= 0 {
 			continue
 		}
@@ -409,6 +445,9 @@ func download(e entry, dst string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if !validID.MatchString(e.ID) {
+		return errors.New("refused an invalid wallpaper id")
+	}
 	tmp := dst + ".part"
 	f, err := os.Create(tmp)
 	if err != nil {
@@ -420,7 +459,26 @@ func download(e entry, dst string) error {
 		os.Remove(tmp)
 		return fmt.Errorf("download failed: %v", err)
 	}
+	if !isImage(tmp) {
+		os.Remove(tmp)
+		return errors.New("the download was not a JPEG or PNG image")
+	}
 	return os.Rename(tmp, dst)
+}
+
+// isImage checks the file starts with a JPEG or PNG signature.
+func isImage(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, 8)
+	if n, _ := io.ReadFull(f, b); n < 8 {
+		return false
+	}
+	return (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) ||
+		string(b) == "\x89PNG\r\n\x1a\n"
 }
 
 func copyFile(src, dst string) error {
