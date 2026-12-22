@@ -205,6 +205,9 @@ func loadState() *state {
 		out := l[:0]
 		for _, e := range l {
 			if validID.MatchString(e.ID) {
+				f := e.File
+				e = sanitize(e)
+				e.File = f
 				out = append(out, e)
 			}
 		}
@@ -297,7 +300,21 @@ type wallpaper struct {
 }
 
 func (w wallpaper) entry() entry {
-	return entry{ID: w.ID, Thumb: w.Thumbs.Large, Path: w.Path, URL: w.URL, Res: w.Resolution, Type: w.FileType}
+	return sanitize(entry{ID: w.ID, Thumb: w.Thumbs.Large, Path: w.Path, URL: w.URL, Res: w.Resolution, Type: w.FileType})
+}
+
+// sanitize blanks any link that is not https on wallhaven.cc; the page link
+// is always rebuilt from the id.
+func sanitize(e entry) entry {
+	ok := func(s string) string {
+		if u, err := url.Parse(s); err == nil && allowedURL(u) {
+			return s
+		}
+		return ""
+	}
+	e.Thumb, e.Path = ok(e.Thumb), ok(e.Path)
+	e.URL = "https://wallhaven.cc/w/" + e.ID
+	return e
 }
 
 type searchResult struct {

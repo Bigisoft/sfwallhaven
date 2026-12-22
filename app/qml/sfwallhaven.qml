@@ -94,7 +94,7 @@ ApplicationWindow {
             }
             MenuItem {
                 text: "Open on Wallhaven"
-                onClicked: Qt.openUrlExternally(pageUrl !== "" ? pageUrl : "https://wallhaven.cc/w/" + wid)
+                onClicked: if (/^[A-Za-z0-9]+$/.test(wid)) Qt.openUrlExternally("https://wallhaven.cc/w/" + wid)
             }
         }
     }
