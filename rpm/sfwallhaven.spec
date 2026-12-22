@@ -16,6 +16,8 @@ Requires:   sailfishsilica-qt5
 Requires:   libsailfishapp-launcher
 Requires:   dconf
 Requires:   systemd
+Requires:   python3-base
+Requires:   glib2
 
 %description
 Wallhaven changes the wallpaper (the ambience) on a schedule with pictures
@@ -30,6 +32,10 @@ install -D -m 644 %{_sourcedir}/sfwallhaven.service %{buildroot}/usr/lib/systemd
 install -D -m 644 %{_sourcedir}/sfwallhaven.qml %{buildroot}/usr/share/sfwallhaven/qml/sfwallhaven.qml
 install -m 644 %{_sourcedir}/icon.png %{buildroot}/usr/share/sfwallhaven/icon.png
 install -D -m 644 %{_sourcedir}/sfwallhaven.desktop %{buildroot}/usr/share/applications/sfwallhaven.desktop
+install -D -m 755 %{_sourcedir}/sfupdate-check %{buildroot}/usr/libexec/%{name}/sfupdate-check
+install -D -m 644 %{_sourcedir}/%{name}-update.service %{buildroot}/usr/lib/systemd/user/%{name}-update.service
+install -D -m 644 %{_sourcedir}/%{name}-update.timer %{buildroot}/usr/lib/systemd/user/%{name}-update.timer
+install -D -m 644 %{_sourcedir}/%{name}.repo %{buildroot}/usr/share/sfupdate/repos.d/%{name}
 
 # The service runs in the user session. It is enabled for every user with
 # "systemctl --global" (a link in /etc/systemd/user, made at install, not
@@ -54,6 +60,14 @@ fi
 :
 
 %post
+# daily update check: enabled for every user, started in the running session
+# (it also takes away an update notice right after the update is installed)
+systemctl --global enable %{name}-update.timer >/dev/null 2>&1 || :
+if loginctl list-sessions 2>/dev/null | grep -q seat0; then
+    systemctl-user daemon-reload >/dev/null 2>&1 || :
+    systemctl-user start %{name}-update.timer >/dev/null 2>&1 || :
+    systemctl-user start --no-block %{name}-update.service >/dev/null 2>&1 || :
+fi
 if [ "$1" -eq 1 ]; then
     systemctl --global enable sfwallhaven >/dev/null 2>&1 || :
 fi
@@ -66,6 +80,12 @@ fi
 :
 
 %preun
+if [ "$1" -eq 0 ]; then
+    if loginctl list-sessions 2>/dev/null | grep -q seat0; then
+        systemctl-user stop %{name}-update.timer %{name}-update.service >/dev/null 2>&1 || :
+    fi
+    systemctl --global disable %{name}-update.timer >/dev/null 2>&1 || :
+fi
 if [ "$1" -eq 0 ]; then
     if loginctl list-sessions 2>/dev/null | grep -q seat0; then
         systemctl-user stop sfwallhaven >/dev/null 2>&1 || :
@@ -82,6 +102,13 @@ fi
 :
 
 %files
+%dir /usr/libexec/%{name}
+/usr/libexec/%{name}/sfupdate-check
+/usr/lib/systemd/user/%{name}-update.service
+/usr/lib/systemd/user/%{name}-update.timer
+%dir /usr/share/sfupdate
+%dir /usr/share/sfupdate/repos.d
+/usr/share/sfupdate/repos.d/%{name}
 %defattr(-,root,root,-)
 /usr/bin/sfwallhaven
 /usr/lib/systemd/user/sfwallhaven.service

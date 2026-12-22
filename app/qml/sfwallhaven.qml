@@ -5,6 +5,7 @@ import Nemo.DBus 2.0
 
 ApplicationWindow {
     id: app
+    ConfigurationValue { id: updateChecks; key: "/apps/sfupdate/enabled"; defaultValue: true }
 
     readonly property string prefix: "/apps/sfwallhaven/"
 
@@ -131,6 +132,25 @@ ApplicationWindow {
                     spacing: Theme.paddingMedium
 
                     PageHeader { title: "Wallhaven" }
+                    BackgroundItem {
+                        id: updateNotice
+                        width: parent.width
+                        height: updateLabel.height + 2 * Theme.paddingMedium
+                        visible: updateAvail.value !== "" && updateChecks.value !== false
+                        onClicked: Qt.openUrlExternally("https://github.com/Bigisoft/sfwallhaven/releases/latest")
+                        ConfigurationValue { id: updateAvail; key: "/apps/sfupdate/available/sfwallhaven"; defaultValue: "" }
+                        Rectangle { anchors.fill: parent; color: Theme.rgba(Theme.highlightBackgroundColor, 0.25) }
+                        Label {
+                            id: updateLabel
+                            x: Theme.horizontalPageMargin
+                            width: parent.width - 2 * x
+                            anchors.verticalCenter: parent.verticalCenter
+                            wrapMode: Text.Wrap
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: updateNotice.highlighted ? Theme.highlightColor : Theme.primaryColor
+                            text: "Version " + updateAvail.value + " is available. Tap to open the download page."
+                        }
+                    }
 
                     ListItem {
                         id: current
@@ -408,6 +428,13 @@ ApplicationWindow {
                         color: Theme.secondaryColor
                         text: "Changes apply at the next wallpaper. The home and lock screen share one image. "
                               + "Kept wallpapers stay in Settings > Ambience; saved ones go to Pictures/Wallhaven."
+                    }
+
+                    TextSwitch {
+                        text: "Check for updates"
+                        description: "Once a day, asks GitHub whether a newer version of this app or of the other add-ons from the same author is out, and shows a notification. Applies to all of them."
+                        checked: updateChecks.value !== false
+                        onClicked: updateChecks.value = checked
                     }
                 }
                 VerticalScrollDecorator {}
