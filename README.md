@@ -6,7 +6,7 @@
 
 sfwallhaven changes your phone's wallpaper (the home and lock screen picture, called the ambience on Sailfish) on a schedule, using pictures from [Wallhaven](https://wallhaven.cc), a large community wallpaper site.
 
-- Pick how often: every 30 minutes, every few hours, or once a day.
+- Pick how often: every 30 minutes, every few hours, or once a day at a time you choose.
 - Pick what you like: search words, categories, sorting such as random or most popular, and portrait pictures that fit the phone.
 - It downloads the next pictures in advance on Wi-Fi, so changes are instant and use no mobile data.
 - Keep the ones you love: favorite them, save them to your Gallery, or keep one as a permanent ambience.
@@ -28,7 +28,7 @@ Then open **Wallhaven** from the app grid and choose a schedule.
 
 ### All features
 
-- Schedule: off, 30 min, 1/3/6/12 h, or daily.
+- Schedule: off, 30 min, 1/3/6/12 h, or daily at a chosen time (dconf `dailytime`, `HH:MM`, default `00:00`). The service ticks at the start of every clock minute, so a daily change runs on its minute; if the phone was asleep or off then, it runs once at the first tick after it wakes. The interval schedules count from the last change.
   - The service checks wall-clock time every minute. Monotonic timers stop during suspend, so a due change runs right after wake-up.
 - Search:
   - search words and excluded tags;

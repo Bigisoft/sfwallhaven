@@ -53,6 +53,7 @@ var (
 
 type settings struct {
 	interval   int // minutes, 0 = off
+	dailyAt    int // with a daily interval: minutes after midnight to change at
 	source     string // "search" or "favorites"
 	query      string
 	exclude    string // comma separated tags to leave out
@@ -130,9 +131,30 @@ func flag(on bool) string {
 	return ""
 }
 
+// clockMinutes turns "HH:MM" into minutes after midnight (0 when invalid).
+func clockMinutes(v string) int {
+	var h, m int
+	if n, _ := fmt.Sscanf(v, "%d:%d", &h, &m); n != 2 || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0
+	}
+	return h*60 + m
+}
+
+// lastDailySlot is the latest time at or before now when the daily change
+// was due: today at the chosen time, or yesterday if that is still ahead.
+func lastDailySlot(now time.Time, at int) time.Time {
+	y, mo, d := now.Date()
+	t := time.Date(y, mo, d, at/60, at%60, 0, 0, now.Location())
+	if t.After(now) {
+		t = t.AddDate(0, 0, -1)
+	}
+	return t
+}
+
 func loadSettings() settings {
 	s := settings{
 		interval:   integer("interval", 180),
+		dailyAt:    clockMinutes(str("dailytime", "00:00")),
 		source:     str("source", "search"),
 		query:      str("query", ""),
 		exclude:    str("exclude", ""),
@@ -965,9 +987,14 @@ func main() {
 	d.status(false, "")
 	log.Printf("sfwallhaven started")
 
-	// A one-minute wall-clock tick: monotonic timers stop during suspend,
-	// so a due change runs right after the phone wakes up.
-	tick := time.NewTicker(time.Minute)
+	// A tick at the start of every minute of the clock, so a daily change at
+	// HH:MM runs on that minute. Timers stop during suspend, so a change that
+	// fell due meanwhile runs at the first tick after the phone wakes up.
+	nextMinute := func() time.Duration {
+		now := time.Now()
+		return now.Truncate(time.Minute).Add(time.Minute + 200*time.Millisecond).Sub(now)
+	}
+	tick := time.NewTimer(nextMinute())
 	defer tick.Stop()
 	due := func() bool {
 		s := loadSettings()
@@ -977,6 +1004,11 @@ func main() {
 		now := time.Now().Unix()
 		if d.st.LastAttempt > d.st.LastChange && now-d.st.LastAttempt < int64(retryDelay.Seconds()) {
 			return false // failed recently, wait before retrying
+		}
+		if s.interval == 1440 {
+			// every day at the chosen time; if the phone was off or asleep
+			// then, once as soon as it is awake again
+			return d.st.LastChange < lastDailySlot(time.Now(), s.dailyAt).Unix()
 		}
 		return now-d.st.LastChange >= int64(s.interval)*60
 	}
@@ -992,6 +1024,7 @@ func main() {
 			}
 			j.reply <- msg
 		case <-tick.C:
+			tick.Reset(nextMinute())
 			if due() {
 				d.change()
 			} else {

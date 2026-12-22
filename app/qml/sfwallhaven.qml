@@ -9,6 +9,7 @@ ApplicationWindow {
     readonly property string prefix: "/apps/sfwallhaven/"
 
     ConfigurationValue { id: interval; key: prefix + "interval"; defaultValue: 180 }
+    ConfigurationValue { id: dailyTime; key: prefix + "dailytime"; defaultValue: "00:00" }
     ConfigurationValue { id: source; key: prefix + "source"; defaultValue: "search" }
     ConfigurationValue { id: query; key: prefix + "query"; defaultValue: "" }
     ConfigurationValue { id: exclude; key: prefix + "exclude"; defaultValue: "" }
@@ -207,6 +208,23 @@ ApplicationWindow {
                         }
                         onCurrentIndexChanged: if (values[currentIndex] !== parseInt(interval.value))
                                                    interval.value = values[currentIndex]
+                    }
+
+                    ValueButton {
+                        visible: parseInt(interval.value) === 1440
+                        label: "Change at"
+                        value: dailyTime.value
+                        description: "Every day at this time. If the phone is off or asleep then, it changes as soon as it wakes up."
+                        onClicked: {
+                            var p = String(dailyTime.value).split(":")
+                            var d = pageStack.push("Sailfish.Silica.TimePickerDialog", {
+                                hour: parseInt(p[0]) || 0, minute: parseInt(p[1]) || 0,
+                                hourMode: DateTime.TwentyFourHours
+                            })
+                            d.accepted.connect(function () {
+                                dailyTime.value = (d.hour < 10 ? "0" : "") + d.hour + ":" + (d.minute < 10 ? "0" : "") + d.minute
+                            })
+                        }
                     }
 
                     ComboBox {
