@@ -1,6 +1,8 @@
 [Unit]
 Description=Wallhaven wallpaper changer
 After=post-user-session.target ambienced.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 ExecStart=/usr/bin/sfwallhaven

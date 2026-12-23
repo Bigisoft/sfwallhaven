@@ -9,9 +9,13 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log"
 	"math/rand"
@@ -23,6 +27,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -37,6 +42,12 @@ const (
 	entriesSize  = 100
 	retryDelay   = 15 * time.Minute
 	userAgent    = "sfwallhaven/1.1 (Sailfish OS)"
+	maxFileBytes = 64 << 20         // largest download accepted
+	maxPixels    = 40_000_000       // largest image accepted, in pixels
+	maxSide      = 10000            // longest side accepted, in pixels
+	backoffMin   = time.Minute      // first wait after a failed pre-download
+	backoffMax   = time.Hour        // longest wait after repeated failures
+	confPoll     = 10 * time.Minute // fallback re-read of the settings
 )
 
 var (
@@ -52,8 +63,8 @@ var (
 // ---------- settings (dconf) ----------
 
 type settings struct {
-	interval   int // minutes, 0 = off
-	dailyAt    int // with a daily interval: minutes after midnight to change at
+	interval   int    // minutes, 0 = off
+	dailyAt    int    // with a daily interval: minutes after midnight to change at
 	source     string // "search" or "favorites"
 	query      string
 	exclude    string // comma separated tags to leave out
@@ -74,12 +85,98 @@ func (s settings) signature() string {
 		s.minRes, strconv.FormatBool(s.portrait), s.apiKey}, "|")
 }
 
-func dconfRead(key string) string {
-	out, err := exec.Command("dconf", "read", confPrefix+key).Output()
+// The settings are read with one "dconf dump" into a cache, re-read when
+// "dconf watch" reports a change (and every confPoll as a fallback), so idle
+// minutes spawn no processes.
+var conf = struct {
+	sync.Mutex
+	m map[string]string
+}{m: map[string]string{}}
+
+// refreshConf reloads the cache from dconf; on failure the old values stay.
+func refreshConf() {
+	out, err := exec.Command("dconf", "dump", confPrefix).Output()
 	if err != nil {
-		return ""
+		log.Printf("dconf dump: %v", err)
+		return
 	}
-	v := strings.TrimSpace(string(out))
+	m := map[string]string{}
+	root := false
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			root = line == "[/]" // settings live at the top of the dir
+			continue
+		}
+		if i := strings.Index(line, "="); root && i > 0 {
+			m[line[:i]] = line[i+1:]
+		}
+	}
+	conf.Lock()
+	conf.m = m
+	conf.Unlock()
+}
+
+// watchConf keeps the cache fresh: it follows "dconf watch" (ignoring our own
+// status/ writes) and restarts it with a growing wait if it dies.
+func watchConf() {
+	dirty := make(chan struct{}, 1)
+	mark := func() {
+		select {
+		case dirty <- struct{}{}:
+		default:
+		}
+	}
+	go func() {
+		wait := 5 * time.Second
+		for {
+			start := time.Now()
+			cmd := exec.Command("dconf", "watch", confPrefix)
+			out, err := cmd.StdoutPipe()
+			if err == nil {
+				err = cmd.Start()
+			}
+			if err == nil {
+				sc := bufio.NewScanner(out)
+				for sc.Scan() {
+					if k := sc.Text(); strings.HasPrefix(k, confPrefix) && !strings.HasPrefix(k, confPrefix+"status/") {
+						mark()
+					}
+				}
+				err = cmd.Wait()
+			}
+			log.Printf("dconf watch ended: %v", err)
+			if time.Since(start) > time.Minute {
+				wait = 5 * time.Second
+			}
+			time.Sleep(wait)
+			if wait *= 2; wait > 5*time.Minute {
+				wait = 5 * time.Minute
+			}
+			mark() // a change may have gone unseen meanwhile
+		}
+	}()
+	poll := time.NewTicker(confPoll)
+	defer poll.Stop()
+	for {
+		select {
+		case <-dirty:
+			time.Sleep(500 * time.Millisecond) // let a burst of writes finish
+			select {
+			case <-dirty:
+			default:
+			}
+			refreshConf()
+		case <-poll.C:
+			refreshConf()
+		}
+	}
+}
+
+func dconfRead(key string) string {
+	conf.Lock()
+	v := strings.TrimSpace(conf.m[key])
+	conf.Unlock()
 	// strip GVariant type prefixes such as "int64 180" or "uint32 5"
 	if i := strings.LastIndex(v, " "); i > 0 && !strings.HasPrefix(v, "'") && !strings.HasPrefix(v, "\"") {
 		v = v[i+1:]
@@ -366,6 +463,14 @@ var client = &http.Client{
 	},
 }
 
+// waitError is a failure that asks to wait before the next try.
+type waitError struct {
+	msg   string
+	after time.Duration
+}
+
+func (e *waitError) Error() string { return e.msg }
+
 func get(u string) (*http.Response, error) {
 	if pu, err := url.Parse(u); err != nil || !allowedURL(pu) {
 		return nil, errors.New("refused a download outside wallhaven.cc")
@@ -385,7 +490,11 @@ func get(u string) (*http.Response, error) {
 		case 401:
 			return nil, errors.New("Wallhaven refused the API key")
 		case 429:
-			return nil, errors.New("Wallhaven rate limit, try again in a minute")
+			var after time.Duration
+			if n, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && n > 0 {
+				after = time.Duration(n) * time.Second
+			}
+			return nil, &waitError{"Wallhaven rate limit, try again in a minute", after}
 		}
 		return nil, fmt.Errorf("Wallhaven answered HTTP %d", resp.StatusCode)
 	}
@@ -461,7 +570,7 @@ func pick(s settings, st *state) (*wallpaper, error) {
 		if !validID.MatchString(w.ID) {
 			continue
 		}
-		if (s.portrait && w.DimY <= w.DimX) || w.ID == st.ID || contains(st.Blocked, w.ID) || find(st.Queue, w.ID) >= 0 {
+		if oversized(w.DimX, w.DimY) || (s.portrait && w.DimY <= w.DimX) || w.ID == st.ID || contains(st.Blocked, w.ID) || find(st.Queue, w.ID) >= 0 {
 			continue
 		}
 		if !contains(st.Seen, w.ID) {
@@ -477,6 +586,11 @@ func pick(s settings, st *state) (*wallpaper, error) {
 	return nil, errors.New("no new wallpapers match these settings")
 }
 
+// oversized reports an image too large to hand to the system (0 = unknown).
+func oversized(w, h int) bool {
+	return w > maxSide || h > maxSide || w*h > maxPixels
+}
+
 // download saves the full image of e to dst.
 func download(e entry, dst string) error {
 	resp, err := get(e.Path)
@@ -487,22 +601,58 @@ func download(e entry, dst string) error {
 	if !validID.MatchString(e.ID) {
 		return errors.New("refused an invalid wallpaper id")
 	}
+	if resp.ContentLength > maxFileBytes {
+		log.Printf("download %s: %d bytes, over the limit", e.ID, resp.ContentLength)
+		return errors.New("the image is too large")
+	}
 	tmp := dst + ".part"
 	f, err := os.Create(tmp)
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(f, io.LimitReader(resp.Body, 64<<20))
-	f.Close()
+	n, err := io.Copy(f, io.LimitReader(resp.Body, maxFileBytes+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
 		os.Remove(tmp)
 		return fmt.Errorf("download failed: %v", err)
+	}
+	if n > maxFileBytes {
+		os.Remove(tmp)
+		log.Printf("download %s: over %d bytes, dropped", e.ID, int64(maxFileBytes))
+		return errors.New("the image is too large")
 	}
 	if !isImage(tmp) {
 		os.Remove(tmp)
 		return errors.New("the download was not a JPEG or PNG image")
 	}
+	if err := checkSize(tmp); err != nil {
+		os.Remove(tmp)
+		log.Printf("download %s: %v", e.ID, err)
+		return errors.New("the image is too large or not a JPEG or PNG")
+	}
 	return os.Rename(tmp, dst)
+}
+
+// checkSize reads only the image header and refuses other types and huge pixel sizes.
+func checkSize(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	cfg, format, err := image.DecodeConfig(f)
+	if err != nil {
+		return err
+	}
+	if format != "jpeg" && format != "png" {
+		return fmt.Errorf("type %s refused", format)
+	}
+	if oversized(cfg.Width, cfg.Height) {
+		return fmt.Errorf("%dx%d pixels refused", cfg.Width, cfg.Height)
+	}
+	return nil
 }
 
 // isImage checks the file starts with a JPEG or PNG signature.
@@ -556,6 +706,29 @@ type daemon struct {
 	conn *dbus.Conn
 	st   *state
 	jobs chan job
+
+	// pre-download backoff (main loop only)
+	prefetchFails int
+	prefetchNext  time.Time
+}
+
+// prefetchFailed waits longer after each failure (1 min, doubling, up to 1 h),
+// or as long as the server asked.
+func (d *daemon) prefetchFailed(err error) {
+	d.prefetchFails++
+	wait := backoffMin
+	for i := 1; i < d.prefetchFails && wait < backoffMax; i++ {
+		wait *= 2
+	}
+	var we *waitError
+	if errors.As(err, &we) && we.after > wait {
+		wait = we.after
+	}
+	if wait > backoffMax {
+		wait = backoffMax
+	}
+	d.prefetchNext = time.Now().Add(wait)
+	log.Printf("pre-download failed (%v), next try in %v", err, wait)
 }
 
 func (d *daemon) ambienced() dbus.BusObject {
@@ -584,6 +757,7 @@ func (d *daemon) publish() {
 // change shows the next wallpaper: a random favorite, a pre-downloaded one,
 // or a fresh one from Wallhaven.
 func (d *daemon) change() error {
+	refreshConf() // pick up a setting changed a moment ago
 	s := loadSettings()
 	d.st.LastAttempt = time.Now().Unix()
 	d.st.save()
@@ -710,18 +884,21 @@ func (d *daemon) prefetchOne() {
 		d.st.save()
 		d.publish()
 	}
-	if len(d.st.Queue) >= s.prefetch || !onWifi() {
+	if len(d.st.Queue) >= s.prefetch || !onWifi() || time.Now().Before(d.prefetchNext) {
 		return
 	}
 	w, err := pick(s, d.st)
 	if err != nil {
+		d.prefetchFailed(err)
 		return
 	}
 	e := w.entry()
 	e.File = filepath.Join(cacheDir, "wallhaven-"+e.ID+e.ext())
 	if err := download(e, e.File); err != nil {
+		d.prefetchFailed(err)
 		return
 	}
+	d.prefetchFails = 0
 	d.st.Queue = append(d.st.Queue, e)
 	d.st.save()
 	d.publish()
@@ -971,6 +1148,8 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	refreshConf()
+	go watchConf()
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		log.Fatalf("session bus: %v", err)

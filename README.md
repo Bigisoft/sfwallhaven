@@ -75,6 +75,13 @@ Once a day the phone asks GitHub whether a newer version of this add-on is out. 
 
 Technical: the user timer `sfwallhaven-update.timer` (enabled for all users with `systemctl --global enable`, runs 10 minutes after the session starts and then hourly) runs `/usr/libexec/sfwallhaven/sfupdate-check`. Each add-on registers itself in `/usr/share/sfupdate/repos.d/sfwallhaven` and ships its own copy of the script; the first run of a day checks every registered add-on in one go (`https://api.github.com/repos/<repo>/releases/latest`, no account or token, so only public repositories), the others find it done (state and lock in `~/.cache/sfupdate`). A newer version is kept in dconf `/apps/sfupdate/available/<package>` for the apps and announced once per version with a notification whose tap action opens the release page in the browser. On every run, and right after an install, notices for versions now installed are withdrawn.
 
+## Something went wrong?
+
+Commands below go in the **Terminal** app (turn on **Settings > Developer tools** first); `devel-su` asks for the developer password you set there. Removing the add-on (see Uninstall) always puts the phone back the way it was.
+
+- **The wallpaper stopped changing**: open the app and check the message under the picture (no network, Wi-Fi only, or an API key problem). Restarting the service helps if it is stuck: `systemctl --user restart sfwallhaven` (as your normal user, no `devel-su`).
+- **You want your own wallpaper back**: pick any other ambience in **Settings**, and set the schedule to **Off (manual only)** in the app.
+
 ## Uninstall
 
 Pick another ambience in **Settings** first if you like (kept Wallhaven ambiences can be removed there). Then long-press **Wallhaven** in the app grid and tap the **X**, or in the Terminal: `devel-su pkcon remove sfwallhaven`. This stops the service and removes the app.
