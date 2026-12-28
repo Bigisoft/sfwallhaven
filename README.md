@@ -10,13 +10,16 @@ sfwallhaven changes your phone's wallpaper (the home and lock screen picture, ca
 - Pick what you like: search words, categories, sorting such as random or most popular, and portrait pictures that fit the phone.
 - It downloads the next pictures in advance on Wi-Fi, so changes are instant and use no mobile data.
 - Keep the ones you love: favorite them, save them to your Gallery, or keep one as a permanent ambience.
+- Browse small previews and choose the next wallpaper yourself, or leave out pictures with certain tags.
 - Never see a picture again with one tap, and browse your last 100 wallpapers.
 
 Everything is set in the **Wallhaven** app in your app grid. By default only safe-for-work pictures are used; mature content needs your own Wallhaven API key.
 
-<img src="docs/first-page.jpg" width="200" alt="First page with the schedule (wallpaper blurred)">
-<img src="docs/settings.jpg" width="200" alt="Search and image settings">
-<img src="docs/history.jpg" width="200" alt="History (wallpapers blurred)">
+<img src="docs/first-page.jpg" width="160" alt="First page (wallpaper blurred)">
+<img src="docs/browse.jpg" width="160" alt="Browse (wallpapers blurred)">
+<img src="docs/wallpaper.jpg" width="160" alt="A wallpaper with its tags (blurred)">
+<img src="docs/pictures.jpg" width="160" alt="Which pictures to take, with the tags left out">
+<img src="docs/history.jpg" width="160" alt="History (wallpapers blurred)">
 
 ## Install
 
