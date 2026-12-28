@@ -124,7 +124,7 @@ Page {
                 SettingField {
                     id: size
                     setting: conf.minRes
-                    label: "Minimum resolution, e.g. 1032x2272"
+                    label: "Minimum resolution, empty for 1032x2272"
                     inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 }
             }

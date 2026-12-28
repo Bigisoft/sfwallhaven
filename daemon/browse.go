@@ -195,6 +195,7 @@ func (b *browser) page(n int, seed string) browsePage {
 	if err != nil {
 		return browsePage{Items: []entry{}, Error: err.Error()}
 	}
+	b.tidy(previewLimit) // before the previews of this page come
 	return b.mark(p)
 }
 

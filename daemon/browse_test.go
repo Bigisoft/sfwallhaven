@@ -510,3 +510,18 @@ func TestSearchTextLeavesOutTags(t *testing.T) {
 		}
 	}
 }
+
+func TestScrollingKeepsTheLimit(t *testing.T) {
+	b, _ := setup(t, "aa1")
+	_ = os.MkdirAll(b.dir, 0700)
+	f, err := os.Create(filepath.Join(b.dir, "old.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Truncate(previewLimit + 1)
+	f.Close()
+	b.page(2, "abc")
+	if _, err := os.Stat(filepath.Join(b.dir, "old.jpg")); err == nil {
+		t.Error("the saved previews went past the limit while scrolling")
+	}
+}
