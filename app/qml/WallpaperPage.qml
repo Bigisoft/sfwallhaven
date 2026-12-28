@@ -1,8 +1,9 @@
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 
-// One wallpaper from Browse. Shows the small preview at once, and the full
-// picture as soon as the service has it (loaded on Wi-Fi only).
+// One wallpaper with its tags: the current one, or one from Browse, History or
+// Favorites. Shows the small preview at once, and the full picture as soon as
+// the service has it (loaded on Wi-Fi only).
 Page {
     id: page
 
@@ -10,20 +11,24 @@ Page {
     property string wid
     property string res
     property bool fav
-    property var tellFav
-    property var blocked
+    property var tellFav    // told after a change of the favorites
+    property var blocked    // told after the wallpaper was blocked
 
     readonly property bool isCurrent: wid === app.currentId
 
     allowedOrientations: Orientation.All
     Component.onCompleted: {
         app.lastMessage = ""
-        app.openFull(wid, function(file) { if (file !== "") full.source = "file://" + file })
+        if (isCurrent && app.currentFile !== "")
+            full.source = "file://" + app.currentFile
+        else
+            app.openFull(wid, function(file) { if (file !== "") full.source = "file://" + file })
+        app.loadTags(wid, function(list) { tagFlow.tags = list })
     }
 
     SilicaFlickable {
         anchors.fill: parent
-        contentHeight: height
+        contentHeight: frame.height + below.height
 
         PullDownMenu {
             busy: app.busy
@@ -32,7 +37,8 @@ Page {
                 onClicked: app.call("Block", [wid], function(answer) {
                     if (answer !== "")
                         return // busy, the message is shown
-                    page.blocked(wid)
+                    if (page.blocked)
+                        page.blocked(wid)
                     pageStack.pop(pageStack.previousPage(page))
                 })
             }
@@ -40,19 +46,12 @@ Page {
                 text: "Open on Wallhaven"
                 onClicked: app.openOnWallhaven(wid)
             }
-            MenuItem {
-                text: "Save to Gallery"
-                onClicked: app.call("Save", [wid])
-            }
         }
 
         Item {
             id: frame
-            anchors {
-                top: parent.top; topMargin: Theme.paddingLarge
-                left: parent.left; right: parent.right
-                bottom: info.top; bottomMargin: Theme.paddingMedium
-            }
+            width: parent.width
+            height: Math.max(page.height - below.height, Math.round(page.height * 0.5))
             Preview {
                 anchors.fill: parent
                 app: page.app
@@ -74,46 +73,67 @@ Page {
             }
         }
 
-        Label {
-            id: info
-            anchors { bottom: buttons.top; bottomMargin: Theme.paddingMedium }
-            x: Theme.horizontalPageMargin
-            width: parent.width - 2 * x
-            wrapMode: Text.Wrap
-            horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: Theme.fontSizeSmall
-            readonly property string msg: app.lastMessage !== "" ? app.lastMessage : app.serviceError
-            color: msg !== "" ? Theme.highlightColor : Theme.secondaryColor
-            text: msg !== "" ? msg : res + (isCurrent ? "  ·  current wallpaper" : "")
-        }
-
         Column {
-            id: buttons
-            anchors { bottom: parent.bottom; bottomMargin: Theme.paddingLarge }
+            id: below
+            anchors.top: frame.bottom
             width: parent.width
+            topPadding: Theme.paddingMedium
+            bottomPadding: Theme.paddingMedium
             spacing: Theme.paddingMedium
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
-                text: "Use as wallpaper"
-                enabled: !isCurrent && !app.busy
-                onClicked: app.call("Use", [wid])
+
+            TagFlow {
+                id: tagFlow
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                visible: tags.length > 0
             }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
-                text: fav ? "Remove from favorites" : "Add to favorites"
-                onClicked: {
-                    var on = !fav
-                    app.call("Favorite", [wid, on], function(answer) {
-                        // the service names what it did; anything else is a failure
-                        if (on ? /favorite/.test(answer) : true) {
+            Label {
+                readonly property string msg: app.lastMessage !== "" ? app.lastMessage : app.serviceError
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: Theme.fontSizeSmall
+                color: msg !== "" ? Theme.highlightColor : Theme.secondaryColor
+                visible: text !== ""
+                text: msg !== "" ? msg
+                    : res + (res !== "" && isCurrent ? "  ·  " : "") + (isCurrent ? "current wallpaper" : "")
+            }
+            Row {
+                x: Theme.paddingMedium
+                width: parent.width - 2 * x
+                ActionButton {
+                    width: parent.width / 3
+                    readonly property bool kept: isCurrent && app.conf.stKept.value === "1"
+                    icon: isCurrent ? "image://theme/icon-m-ambience" : "image://theme/icon-m-accept"
+                    text: kept ? "Kept" : isCurrent ? "Keep as ambience" : "Use as wallpaper"
+                    enabled: !app.busy && !kept
+                    onClicked: isCurrent ? app.call("Keep", []) : app.call("Use", [wid])
+                }
+                ActionButton {
+                    width: parent.width / 3
+                    icon: fav ? "image://theme/icon-m-favorite-selected" : "image://theme/icon-m-favorite"
+                    text: "Favorite"
+                    onClicked: {
+                        var on = !fav
+                        app.call("Favorite", [wid, on], function(answer) {
+                            // the service names what it did; anything else is a failure
+                            if (on && !/favorite/.test(answer))
+                                return
                             fav = on
-                            page.tellFav(wid, on)
-                        }
-                    })
+                            if (page.tellFav)
+                                page.tellFav(wid, on)
+                        })
+                    }
+                }
+                ActionButton {
+                    width: parent.width / 3
+                    icon: "image://theme/icon-m-device-download"
+                    text: "Save to Gallery"
+                    onClicked: app.call("Save", [wid])
                 }
             }
         }
+        VerticalScrollDecorator {}
     }
 }
