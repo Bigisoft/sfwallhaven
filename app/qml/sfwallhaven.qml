@@ -68,6 +68,13 @@ ApplicationWindow {
             onDone(list)
         }, function() {})
     }
+    function loadBlocked(onDone) {
+        service.typedCall("Blocked", [], function(json) {
+            var ids = []
+            try { ids = JSON.parse(json) || [] } catch (err) { lastMessage = json }
+            onDone(ids)
+        }, function() { lastMessage = "No answer from the Wallhaven service"; onDone([]) })
+    }
     function showList(mode) { pageStack.push(listPage, { "mode": mode }) }
     function openOnWallhaven(wid) {
         if (/^[A-Za-z0-9]+$/.test(wid))

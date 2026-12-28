@@ -1025,6 +1025,29 @@ func (d *daemon) block(id string) (string, error) {
 	return "Blocked, it will not be shown again", nil
 }
 
+func (d *daemon) unblock(id string) (string, error) {
+	for i, b := range d.st.Blocked {
+		if b == id {
+			d.st.Blocked = append(d.st.Blocked[:i:i], d.st.Blocked[i+1:]...)
+			d.st.save()
+			d.publish()
+			log.Printf("unblocked %s", id)
+			return "Unblocked", nil
+		}
+	}
+	return "", errors.New("that wallpaper is not blocked")
+}
+
+// blockedJSON lists the ids of the blocked wallpapers, newest first.
+func (d *daemon) blockedJSON() (string, error) {
+	out := []string{}
+	for i := len(d.st.Blocked) - 1; i >= 0; i-- {
+		out = append(out, d.st.Blocked[i])
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
+}
+
 func (d *daemon) unblockAll() (string, error) {
 	n := len(d.st.Blocked)
 	d.st.Blocked = nil
@@ -1167,6 +1190,14 @@ func (i iface) Favorite(id string, on bool) (string, *dbus.Error) {
 
 func (i iface) Block(id string) (string, *dbus.Error) {
 	return i.start(func() (string, error) { return i.d.block(id) }), nil
+}
+
+func (i iface) Blocked() (string, *dbus.Error) {
+	return i.run(i.d.blockedJSON), nil
+}
+
+func (i iface) Unblock(id string) (string, *dbus.Error) {
+	return i.run(func() (string, error) { return i.d.unblock(id) }), nil
 }
 
 func (i iface) UnblockAll() (string, *dbus.Error) {

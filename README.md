@@ -46,7 +46,7 @@ Then open **Wallhaven** from the app grid and choose a schedule.
 - Saved previews: Browse, History and Favorites show small pictures kept on the phone, at most 20 MB besides those of the history and the favorites.
 - History of the last 100 wallpapers. For each: use again, save to Gallery, favorite, block, or open on Wallhaven.
 - Favorites: stored locally. "Source: Favorites only" rotates through them without any downloads.
-- Blocking: "Never show again" per wallpaper, plus "Unblock all".
+- Blocking: "Never show again" per wallpaper. Settings > Blocked wallpapers lists them with previews, to unblock single ones or all.
 - Keep as ambience: keeps the current image as a permanent, favorite ambience.
 - Save to Gallery: copies the image to `~/Pictures/Wallhaven`.
 - App cover actions: favorite and next.
@@ -61,7 +61,7 @@ Then open **Wallhaven** from the app grid and choose a schedule.
 
 - **Settings:** dconf `/apps/sfwallhaven/*`, written by the app and read by the service at each change.
 - **Status:** dconf `/apps/sfwallhaven/status/*`, written by the service.
-- **App to service:** session D-Bus `org.sfwallhaven` at `/org/sfwallhaven`, with methods `Next`, `Keep`, `History`, `Favorites`, `Favorite(id, on)`, `Block(id)`, `UnblockAll`, `Save(id)`, `Use(id)`, `Browse(page, seed)`, `Preview(id)`, `Tags(id)` and `Open(id)`. For the methods up to `Save`, an empty id means the current wallpaper.
+- **App to service:** session D-Bus `org.sfwallhaven` at `/org/sfwallhaven`, with methods `Next`, `Keep`, `History`, `Favorites`, `Favorite(id, on)`, `Block(id)`, `Blocked`, `Unblock(id)`, `UnblockAll`, `Save(id)`, `Use(id)`, `Browse(page, seed)`, `Preview(id)`, `Tags(id)` and `Open(id)`. For the methods up to `Save`, an empty id means the current wallpaper.
 - **Wallpaper:** set with `com.jolla.ambienced.setAmbience("file://...")`. The previous automatic ambience is removed with `remove(1, contentId)`.
 - **Files:** state and images live in `~/.local/share/sfwallhaven/` (`cache/` for ready images, `previews/` for small ones and the tags, `browse.json` for the first page of Browse, `favorites/`, `kept/`).
 

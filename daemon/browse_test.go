@@ -25,8 +25,9 @@ type fakeWeb struct {
 	last   int
 	fail   int // status to answer with, 0 = fine
 	bad    bool
-	thumbs int    // bytes added to a preview
-	tags   string // the tags of every wallpaper, as JSON
+	thumbs int       // bytes added to a preview
+	tags   string    // the tags of every wallpaper, as JSON
+	info   wallpaper // what a question for one wallpaper gives
 	hold   chan struct{}
 }
 
@@ -50,7 +51,8 @@ func (f *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
 		res.Data, res.Meta.LastPage = f.items, f.last
 		body, _ = json.Marshal(res)
 	case kind == "info":
-		body = []byte(`{"data":{"tags":` + f.tags + `}}`)
+		w, _ := json.Marshal(f.info)
+		body = []byte(`{"data":` + string(w[:len(w)-1]) + `,"tags":` + f.tags + `}}`)
 	case bad:
 		body = []byte("<html>not a picture</html>")
 	default:
@@ -458,5 +460,39 @@ func TestOpenUsesAFavoriteOnThePhone(t *testing.T) {
 	b.sync(&state{Favorites: []entry{fav}, Entries: []entry{{ID: "aa1"}}})
 	if got := b.open("aa1"); got != file || web.count("full") != 0 {
 		t.Errorf("got %q after %d downloads", got, web.count("full"))
+	}
+}
+
+func TestBlockedShowAPreviewAndGoOneByOne(t *testing.T) {
+	b, web := setup(t)
+	old := stateFile
+	stateFile = filepath.Join(t.TempDir(), "state.json")
+	defer func() { stateFile = old }()
+	web.tags = `[]`
+	web.info = paper("aa1")
+	d := &daemon{st: &state{Blocked: []string{"aa1", "bb2", "cc3"}}, br: b}
+	b.sync(d.st)
+	// only the id of a blocked wallpaper is known, the rest is asked for
+	if f := b.preview("aa1"); f == "" || web.count("info") != 1 {
+		t.Fatalf("got %q after %d requests", f, web.count("info"))
+	}
+	if b.preview("zz9") != "" || web.count("info") != 1 {
+		t.Error("asked for a wallpaper nobody blocked")
+	}
+	b.tidy(0)
+	if _, err := os.Stat(filepath.Join(b.dir, "aa1.jpg")); err != nil {
+		t.Error("the preview of a blocked wallpaper was dropped")
+	}
+	if got, _ := d.blockedJSON(); got != `["cc3","bb2","aa1"]` {
+		t.Errorf("newest first is wanted, got %s", got)
+	}
+	if msg, err := d.unblock("bb2"); err != nil || msg != "Unblocked" {
+		t.Errorf("%q %v", msg, err)
+	}
+	if got, _ := d.blockedJSON(); got != `["cc3","aa1"]` {
+		t.Errorf("got %s", got)
+	}
+	if _, err := d.unblock("bb2"); err == nil {
+		t.Error("unblocked twice")
 	}
 }

@@ -50,22 +50,10 @@ Page {
                 onClicked: conf.setBit(conf.purity, 2, checked)
             }
 
-            SectionHeader { text: "Blocked" }
-
-            Label {
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                wrapMode: Text.Wrap
-                font.pixelSize: Theme.fontSizeSmall
-                color: Theme.secondaryHighlightColor
-                text: conf.stBlocked.value + " wallpapers blocked. Open a wallpaper, pull down and choose "
-                      + "\"Never show again\" to add more."
-            }
-            Button {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Unblock all"
-                enabled: parseInt(conf.stBlocked.value) > 0
-                onClicked: app.call("UnblockAll", [])
+            PageRow {
+                label: "Blocked wallpapers"
+                value: conf.stBlocked.value
+                onClicked: pageStack.push(Qt.resolvedUrl("BlockedPage.qml"), { "app": app })
             }
 
             SectionHeader { text: "App" }

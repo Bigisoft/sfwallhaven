@@ -115,6 +115,7 @@ func (b *browser) sync(st *state) {
 	}
 	for _, id := range st.Blocked {
 		blocked[id] = true
+		keep[id] = true // for the list of the blocked ones
 	}
 	b.mu.Lock()
 	b.lists, b.keep, b.favs, b.blocked = lists, keep, favs, blocked
@@ -321,7 +322,11 @@ func (b *browser) preview(id string) string {
 		b.mu.Unlock()
 	}()
 	e, ok := b.entry(id)
-	if !ok || e.Thumb == "" || (loadSettings().wifiOnly && !onWifi()) {
+	b.mu.Lock()
+	blocked := b.blocked[id]
+	b.mu.Unlock()
+	s := loadSettings()
+	if !ok && !blocked || ok && e.Thumb == "" || (s.wifiOnly && !onWifi()) {
 		return ""
 	}
 	select {
@@ -333,6 +338,13 @@ func (b *browser) preview(id string) string {
 	if err := os.MkdirAll(b.dir, 0700); err != nil {
 		log.Printf("preview: %v", err)
 		return ""
+	}
+	if !ok { // of a blocked wallpaper only the id is known
+		var err error
+		if e, _, err = loadInfo(ctx, id, s.apiKey); err != nil {
+			log.Printf("preview %s: %v", id, err)
+			return ""
+		}
 	}
 	if err := fetchFile(ctx, e.Thumb, file, maxPreviewBytes); err != nil {
 		log.Printf("preview %s: %v", id, err)
@@ -363,7 +375,7 @@ func (b *browser) tags(id string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTime)
 	defer cancel()
-	list, err := loadTags(ctx, id, s.apiKey)
+	_, list, err := loadInfo(ctx, id, s.apiKey)
 	if err != nil {
 		log.Printf("tags %s: %v", id, err)
 		return ""
@@ -379,24 +391,27 @@ func (b *browser) tags(id string) string {
 	return string(raw)
 }
 
-func loadTags(ctx context.Context, id, apiKey string) ([]tag, error) {
+// loadInfo asks Wallhaven about one wallpaper.
+func loadInfo(ctx context.Context, id, apiKey string) (entry, []tag, error) {
 	u := "https://wallhaven.cc/api/v1/w/" + id
 	if apiKey != "" {
 		u += "?" + url.Values{"apikey": {apiKey}}.Encode()
 	}
 	resp, err := get(ctx, u)
 	if err != nil {
-		return nil, err
+		return entry{}, nil, err
 	}
 	defer resp.Body.Close()
 	var r struct {
 		Data struct {
+			wallpaper
 			Tags []tag `json:"tags"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&r); err != nil {
-		return nil, fmt.Errorf("bad answer from Wallhaven: %v", err)
+		return entry{}, nil, fmt.Errorf("bad answer from Wallhaven: %v", err)
 	}
+	r.Data.ID = id
 	out := []tag{}
 	for _, t := range r.Data.Tags {
 		if t.Purity != "sfw" && t.Purity != "sketchy" && t.Purity != "nsfw" {
@@ -406,11 +421,11 @@ func loadTags(ctx context.Context, id, apiKey string) ([]tag, error) {
 			out = append(out, t)
 		}
 	}
-	return out, nil
+	return r.Data.entry(), out, nil
 }
 
 // tidy drops the previews unused for longest until the rest fits into limit.
-// Those of history, favorites and the ready page stay and are not counted.
+// Those of history, favorites, blocked ones and the ready page stay and are not counted.
 func (b *browser) tidy(limit int64) {
 	b.mu.Lock()
 	keep := map[string]bool{}
