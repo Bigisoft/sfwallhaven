@@ -496,3 +496,17 @@ func TestBlockedShowAPreviewAndGoOneByOne(t *testing.T) {
 		t.Error("unblocked twice")
 	}
 }
+
+func TestSearchTextLeavesOutTags(t *testing.T) {
+	for _, c := range []struct{ query, exclude, want string }{
+		{"", "", ""},
+		{"forest", "", "forest"},
+		{" forest ", "text, car", "forest -text -car"},
+		{"", "night sky,Emma (Nikke) , ,", `-"night sky" -"Emma (Nikke)"`},
+		{"", `-text, #car, "night sky", a"b`, `-text -car -"night sky" -ab`},
+	} {
+		if got := searchText(c.query, c.exclude); got != c.want {
+			t.Errorf("%q without %q: got %q, want %q", c.query, c.exclude, got, c.want)
+		}
+	}
+}

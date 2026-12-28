@@ -50,7 +50,7 @@ Page {
                 SettingField {
                     id: without
                     setting: conf.exclude
-                    label: "Leave out tags, e.g. text, car"
+                    label: "Leave out tags, e.g. text, night sky"
                     inputMethodHints: Qt.ImhNoAutoUppercase
                 }
 

@@ -81,11 +81,36 @@ Page {
             bottomPadding: Theme.paddingMedium
             spacing: Theme.paddingMedium
 
-            TagFlow {
-                id: tagFlow
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                visible: tags.length > 0
+            // a list item only for its menu, which opens below the tags
+            ListItem {
+                id: tagItem
+                property string chosen
+                width: parent.width
+                contentHeight: tagFlow.height
+                visible: tagFlow.tags.length > 0
+                _backgroundColor: "transparent"
+                TagFlow {
+                    id: tagFlow
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * x
+                    conf: page.app.conf
+                    onTapped: {
+                        tagItem.chosen = name
+                        tagItem.openMenu()
+                    }
+                }
+                menu: ContextMenu {
+                    MenuItem {
+                        readonly property bool out: app.conf.isLeftOut(tagItem.chosen)
+                        text: (out ? "Allow again: " : "Leave out: ") + tagItem.chosen
+                        onClicked: {
+                            var on = !out
+                            app.conf.leaveOut(tagItem.chosen, on)
+                            app.lastMessage = on ? "Wallpapers with this tag are left out from now on"
+                                                 : "Wallpapers with this tag can come again"
+                        }
+                    }
+                }
             }
             Label {
                 readonly property string msg: app.lastMessage !== "" ? app.lastMessage : app.serviceError

@@ -41,7 +41,7 @@ Then open **Wallhaven** from the app grid and choose a schedule.
   - minimum resolution and portrait only;
   - an optional API key for Sketchy/NSFW content.
 - Pre-download: keeps 0, 1, 3 or 5 images ready, downloaded on Wi-Fi only, so changes are instant and cost no mobile data. The queue is refilled from scratch when the search settings change.
-- Browse: pages of previews that match the search settings, loaded as you scroll. Tap one to see it larger with its tags (in the colours of Wallhaven: green, yellow for sketchy, red for NSFW), use it, add it to the favorites or never see it again. The current wallpaper and those in History and Favorites open the same way. The first page is loaded ahead on Wi-Fi (unless pre-download is off), and the full picture of a wallpaper you open is loaded on Wi-Fi only.
+- Browse: pages of previews that match the search settings, loaded as you scroll. Tap one to see it larger with its tags (in the colours of Wallhaven: green, yellow for sketchy, red for NSFW), use it, add it to the favorites or never see it again. Tap a tag to leave out wallpapers that have it. The current wallpaper and those in History and Favorites open the same way. The first page is loaded ahead on Wi-Fi (unless pre-download is off), and the full picture of a wallpaper you open is loaded on Wi-Fi only.
 - Wi-Fi only switch for live downloads and new previews.
 - Saved previews: Browse, History and Favorites show small pictures kept on the phone, at most 20 MB besides those of the history and the favorites.
 - History of the last 100 wallpapers. For each: use again, save to Gallery, favorite, block, or open on Wallhaven.

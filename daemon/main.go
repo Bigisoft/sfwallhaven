@@ -510,15 +510,30 @@ func get(ctx context.Context, u string) (*http.Response, error) {
 	return resp, nil
 }
 
-func search(ctx context.Context, s settings, page int, seed string) (*searchResult, error) {
-	q := s.query
-	for _, t := range strings.Split(s.exclude, ",") {
-		if t = strings.TrimSpace(t); t != "" {
-			q += " -" + strings.ReplaceAll(t, " ", "")
-		}
+// searchText joins the search words and the tags to leave out. Wallhaven takes
+// a tag of several words only in quotes; without them it is not left out.
+func searchText(query, exclude string) string {
+	parts := []string{}
+	if q := strings.TrimSpace(query); q != "" {
+		parts = append(parts, q)
 	}
+	for _, t := range strings.Split(exclude, ",") {
+		t = strings.TrimSpace(strings.ReplaceAll(t, `"`, ""))
+		t = strings.TrimSpace(strings.TrimLeft(t, "-#"))
+		if t == "" {
+			continue
+		}
+		if strings.ContainsAny(t, " ():") {
+			t = `"` + t + `"`
+		}
+		parts = append(parts, "-"+t)
+	}
+	return strings.Join(parts, " ")
+}
+
+func search(ctx context.Context, s settings, page int, seed string) (*searchResult, error) {
 	v := url.Values{}
-	v.Set("q", strings.TrimSpace(q))
+	v.Set("q", searchText(s.query, s.exclude))
 	v.Set("categories", s.categories)
 	v.Set("purity", s.purity)
 	v.Set("sorting", s.sorting)

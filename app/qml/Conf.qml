@@ -30,6 +30,25 @@ QtObject {
     property ConfigurationValue stFavorites: ConfigurationValue { key: "/apps/sfwallhaven/status/favorites"; defaultValue: "0" }
     property ConfigurationValue updateAvail: ConfigurationValue { key: "/apps/sfupdate/available/sfwallhaven"; defaultValue: "" }
 
+    // tags to leave out, as they are listed in the setting
+    function leftOut() {
+        return (exclude.value + "").split(",").map(function(t) { return t.trim() })
+                                   .filter(function(t) { return t !== "" })
+    }
+    // a comma separates the tags, so one inside a name cannot stay
+    function plainTag(name) { return name.replace(/[,"]/g, " ").replace(/\s+/g, " ").trim() }
+    function isLeftOut(name) {
+        var tag = plainTag(name).toLowerCase()
+        return leftOut().some(function(t) { return t.toLowerCase() === tag })
+    }
+    function leaveOut(name, on) {
+        var tag = plainTag(name)
+        var list = leftOut().filter(function(t) { return t.toLowerCase() !== tag.toLowerCase() })
+        if (on && tag !== "")
+            list.push(tag)
+        exclude.value = list.join(", ")
+    }
+
     function bit(s, i) { return s.length === 3 && s.charAt(i) === "1" }
     function setBit(cv, i, on) {
         var s = (cv.value + "").length === 3 ? cv.value + "" : "100"

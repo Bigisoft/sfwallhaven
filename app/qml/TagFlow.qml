@@ -7,6 +7,8 @@ Flow {
     id: flow
 
     property var tags: []
+    property var conf          // knows the tags that are left out
+    signal tapped(string name)
 
     spacing: Theme.paddingSmall
 
@@ -18,7 +20,13 @@ Flow {
             width: Math.min(name.implicitWidth + 2 * Theme.paddingMedium, flow.width)
             height: name.height + Theme.paddingSmall
             radius: Theme.paddingSmall / 2
-            color: shades[1]
+            color: touch.pressed ? Theme.rgba(shades[0], 0.4) : shades[1]
+            opacity: name.font.strikeout ? 0.6 : 1.0
+            MouseArea {
+                id: touch
+                anchors.fill: parent
+                onClicked: flow.tapped(modelData.name)
+            }
             Label {
                 id: name
                 anchors.centerIn: parent
@@ -26,6 +34,8 @@ Flow {
                 truncationMode: TruncationMode.Fade
                 textFormat: Text.PlainText
                 font.pixelSize: Theme.fontSizeExtraSmall
+                // reads the setting, so that it follows a change of it
+                font.strikeout: flow.conf.exclude.value !== "" && flow.conf.isLeftOut(modelData.name)
                 color: parent.shades[0]
                 text: modelData.name
             }
