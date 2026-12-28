@@ -47,11 +47,78 @@ Page {
                     label: "Search words, empty for anything"
                 }
 
-                SettingField {
+                TextField {
                     id: without
-                    setting: conf.exclude
-                    label: "Leave out tags, e.g. text, night sky"
+                    // adds what was typed to the tags below
+                    function save() {
+                        var typed = text.split(",")
+                        for (var i = 0; i < typed.length; i++)
+                            if (typed[i].trim() !== "")
+                                conf.leaveOut(typed[i], true)
+                        text = ""
+                    }
+                    width: parent.width
+                    label: "Leave out a tag, e.g. night sky"
+                    placeholderText: label
                     inputMethodHints: Qt.ImhNoAutoUppercase
+                    EnterKey.enabled: text.trim() !== ""
+                    EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                    EnterKey.onClicked: save()
+                    onActiveFocusChanged: if (!activeFocus) save()
+                }
+
+                Column {
+                    width: parent.width
+                    visible: leftOut.count > 0
+                    bottomPadding: Theme.paddingLarge
+                    spacing: Theme.paddingMedium
+                    Label {
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * x
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.secondaryColor
+                        text: "Left out, tap one to allow it again:"
+                    }
+                    Flow {
+                        id: chips
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * x
+                        spacing: Theme.paddingMedium
+                        Repeater {
+                            id: leftOut
+                            model: conf.leftOut()
+                            BackgroundItem {
+                                id: tagChip
+                                width: Math.min(tagName.implicitWidth + cross.width + 3 * Theme.paddingMedium, chips.width)
+                                height: Theme.itemSizeExtraSmall * 0.8
+                                onClicked: conf.leaveOut(modelData, false)
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.paddingSmall
+                                    color: Theme.rgba(Theme.primaryColor, 0.1)
+                                }
+                                Label {
+                                    id: tagName
+                                    anchors {
+                                        left: parent.left; leftMargin: Theme.paddingMedium
+                                        right: cross.left; rightMargin: Theme.paddingSmall
+                                        verticalCenter: parent.verticalCenter
+                                    }
+                                    truncationMode: TruncationMode.Fade
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    highlighted: tagChip.highlighted
+                                    text: modelData
+                                }
+                                Icon {
+                                    id: cross
+                                    anchors { right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                                    source: "image://theme/icon-s-clear-opaque-cross"
+                                    highlighted: tagChip.highlighted
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Row {
