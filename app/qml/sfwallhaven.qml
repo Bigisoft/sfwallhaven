@@ -47,7 +47,7 @@ ApplicationWindow {
             else
                 delete previewFiles[wid]
             previewReady(wid, file)
-        }, function() {})
+        }, function() { previewReady(wid, "") })
     }
     function browse(page, seed, onDone) {
         service.typedCall("Browse", [{ "type": "i", "value": page }, { "type": "s", "value": seed }],

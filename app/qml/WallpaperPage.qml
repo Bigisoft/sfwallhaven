@@ -16,13 +16,25 @@ Page {
 
     readonly property bool isCurrent: wid === app.currentId
 
+    function loadFull() {
+        app.openFull(wid, function(file) {
+            if (file === "loading") {
+                // slow Wi-Fi: ask again as long as somebody looks
+                if (page.status === PageStatus.Active)
+                    loadFull()
+            } else if (file !== "") {
+                full.source = "file://" + file
+            }
+        })
+    }
+
     allowedOrientations: Orientation.All
     Component.onCompleted: {
         app.lastMessage = ""
         if (isCurrent && app.currentFile !== "")
             full.source = "file://" + app.currentFile
         else
-            app.openFull(wid, function(file) { if (file !== "") full.source = "file://" + file })
+            loadFull()
         app.loadTags(wid, function(list) { tagFlow.tags = list })
     }
 
@@ -102,6 +114,7 @@ Page {
                 menu: ContextMenu {
                     MenuItem {
                         readonly property bool out: app.conf.isLeftOut(tagItem.chosen)
+                        textFormat: Text.PlainText
                         text: (out ? "Allow again: " : "Leave out: ") + tagItem.chosen
                         onClicked: {
                             var on = !out

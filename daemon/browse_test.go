@@ -525,3 +525,71 @@ func TestScrollingKeepsTheLimit(t *testing.T) {
 		t.Error("the saved previews went past the limit while scrolling")
 	}
 }
+
+func TestWifiOnlyHoldsForFavoriteAndSave(t *testing.T) {
+	b, web := setup(t, "aa1")
+	dir := t.TempDir()
+	oldState, oldFav, oldPictures := stateFile, favDir, picturesDir
+	stateFile, favDir, picturesDir = filepath.Join(dir, "state.json"), dir, filepath.Join(dir, "p")
+	defer func() { stateFile, favDir, picturesDir = oldState, oldFav, oldPictures }()
+	d := &daemon{st: &state{}, br: b}
+	b.page(1, "")
+	set("wifionly", "true")
+	onWifi = func() bool { return false }
+	if msg, err := d.saveToGallery("aa1"); err == nil || !strings.Contains(err.Error(), "Wi-Fi") {
+		t.Errorf("save: %q %v", msg, err)
+	}
+	if msg, err := d.setFavorite("aa1", true); err == nil || !strings.Contains(err.Error(), "Wi-Fi") {
+		t.Errorf("favorite: %q %v", msg, err)
+	}
+	if n := web.count("full"); n != 0 {
+		t.Errorf("%d pictures loaded over mobile data", n)
+	}
+}
+
+func TestSortedPageLoadedLiveIsReadyNextTime(t *testing.T) {
+	b, web := setup(t, "aa1")
+	set("sorting", "'toplist'")
+	b.prepare()
+	b.ready.Time = time.Now().Add(-2 * readyAge).Unix()
+	b.page(1, "")
+	b.page(1, "")
+	if n := web.count("search"); n != 2 {
+		t.Errorf("%d searches, the page loaded live was not kept", n)
+	}
+}
+
+func TestReadyPageNamesNoFiles(t *testing.T) {
+	b, _ := setup(t)
+	raw := `{"items":[{"id":"aa1","file":"/etc/passwd","fav":true}],"seed":"","sig":"x","time":1}`
+	_ = os.WriteFile(b.file, []byte(raw), 0600)
+	b = newBrowser(b.dir, b.file, b.openDir)
+	if e, ok := b.entry("aa1"); !ok || e.File != "" || e.Fav {
+		t.Errorf("got %+v", e)
+	}
+}
+
+func TestBlockTakesOnlyIds(t *testing.T) {
+	b, _ := setup(t)
+	d := &daemon{st: &state{}, br: b}
+	if _, err := d.block("<b>x</b>"); err == nil || len(d.st.Blocked) != 0 {
+		t.Errorf("blocked %v, %v", d.st.Blocked, err)
+	}
+}
+
+func TestOpenGoesOnWhenTheAppStopsWaiting(t *testing.T) {
+	b, web := setup(t, "aa1")
+	b.page(1, "")
+	b.patience = 20 * time.Millisecond
+	web.Lock()
+	web.hold = make(chan struct{})
+	web.Unlock()
+	if got := b.open("aa1"); got != stillLoading {
+		t.Fatalf("got %q", got)
+	}
+	close(web.hold)
+	b.patience = 5 * time.Second
+	if got := b.open("aa1"); got == "" || got == stillLoading || web.count("full") != 1 {
+		t.Errorf("got %q after %d downloads", got, web.count("full"))
+	}
+}

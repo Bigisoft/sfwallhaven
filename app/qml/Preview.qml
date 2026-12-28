@@ -13,6 +13,8 @@ Image {
     function show() {
         source = ""
         asked = false
+        again = 2
+        retry.stop()
         if (!app || wid === "")
             return
         var file = app.previewFiles[wid]
@@ -26,6 +28,14 @@ Image {
         app.wantPreview(wid)
     }
 
+    // a slow connection can take longer than one try
+    property int again: 2
+    Timer {
+        id: retry
+        interval: 4000
+        onTriggered: { preview.again--; preview.ask() }
+    }
+
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
     clip: true
@@ -36,7 +46,14 @@ Image {
 
     Connections {
         target: preview.app
-        onPreviewReady: if (wid === preview.wid && file !== "") preview.source = "file://" + file
+        onPreviewReady: {
+            if (wid !== preview.wid)
+                return
+            if (file !== "")
+                preview.source = "file://" + file
+            else if (preview.again > 0)
+                retry.restart()
+        }
     }
 
     Rectangle {

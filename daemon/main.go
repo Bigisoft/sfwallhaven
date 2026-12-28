@@ -966,6 +966,9 @@ func (d *daemon) fetch(e entry, dst string) error {
 			return nil
 		}
 	}
+	if loadSettings().wifiOnly && !onWifi() {
+		return errors.New("Waiting for Wi-Fi (Wi-Fi only is on)")
+	}
 	return download(e, dst)
 }
 
@@ -1016,6 +1019,9 @@ func (d *daemon) block(id string) (string, error) {
 	}
 	if id == "" {
 		return "", errors.New("nothing to block")
+	}
+	if !validID.MatchString(id) {
+		return "", errors.New("that is not a wallpaper")
 	}
 	if !contains(d.st.Blocked, id) {
 		d.st.Blocked = append(d.st.Blocked, id)
@@ -1134,12 +1140,7 @@ func (d *daemon) useEntry(id string) (string, error) {
 	}
 	d.status(true, "")
 	file := filepath.Join(dataDir, "wallhaven-"+e.ID+e.ext())
-	var err error
-	if e.File == "" && d.br.opened(id) == "" && loadSettings().wifiOnly && !onWifi() {
-		err = errors.New("Waiting for Wi-Fi (Wi-Fi only is on)")
-	} else {
-		err = d.fetch(*e, file)
-	}
+	err := d.fetch(*e, file)
 	if err == nil {
 		err = d.apply(*e, file)
 	}

@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -29,8 +28,11 @@ const (
 	previewSlots    = 6                // previews loaded at the same time
 	knownSize       = 1000             // browsed wallpapers remembered for use
 	callTime        = 20 * time.Second // the app stops waiting after 25
+	openTime        = 2 * time.Minute  // for the full picture, on slow Wi-Fi too
 	readyAge        = 24 * time.Hour   // how long a sorted page stays good
 	readyRetry      = 15 * time.Minute
+
+	stillLoading = "loading" // answer of open when the app should ask again
 )
 
 // browsePage is one page as the app gets it.
@@ -66,6 +68,8 @@ type browser struct {
 	openID   string
 	openFile string
 	stopOpen context.CancelFunc
+	openDone chan struct{} // closed when the download ends, nil when none runs
+	patience time.Duration // how long open keeps the app waiting
 
 	slots     chan struct{}
 	preparing sync.Mutex
@@ -75,7 +79,7 @@ var validSeed = regexp.MustCompile(`^[A-Za-z0-9]{0,16}$`)
 
 func newBrowser(dir, file, openDir string) *browser {
 	b := &browser{dir: dir, file: file, openDir: openDir, known: map[string]entry{},
-		loading: map[string]chan struct{}{}, slots: make(chan struct{}, previewSlots)}
+		loading: map[string]chan struct{}{}, slots: make(chan struct{}, previewSlots), patience: callTime}
 	// left behind by an earlier run
 	for _, p := range []string{filepath.Join(openDir, "open-*"), filepath.Join(dir, "*.part")} {
 		old, _ := filepath.Glob(p)
@@ -89,6 +93,7 @@ func newBrowser(dir, file, openDir string) *browser {
 			items := r.Items[:0]
 			for _, e := range r.Items {
 				if validID.MatchString(e.ID) {
+					e.File, e.Fav = "", false // never a part of a page
 					items = append(items, sanitize(e))
 				}
 			}
@@ -195,6 +200,9 @@ func (b *browser) page(n int, seed string) browsePage {
 	if err != nil {
 		return browsePage{Items: []entry{}, Error: err.Error()}
 	}
+	if n == 1 && s.sorting != "random" {
+		b.store(p, s) // the next opening need not ask again
+	}
 	b.tidy(previewLimit) // before the previews of this page come
 	return b.mark(p)
 }
@@ -266,19 +274,24 @@ func (b *browser) prepare() {
 		go func(id string) { defer wg.Done(); b.preview(id) }(e.ID)
 	}
 	wg.Wait()
+	b.store(p, s)
+	b.tidy(previewLimit)
+}
+
+// store keeps a first page for the next opening.
+func (b *browser) store(p browsePage, s settings) {
 	r := &readyPage{browsePage: p, Sig: s.signature(), Time: time.Now().Unix()}
 	raw, _ := json.Marshal(r)
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.ready = r
-	err = os.WriteFile(b.file+".tmp", raw, 0600)
+	err := os.WriteFile(b.file+".tmp", raw, 0600)
 	if err == nil {
 		err = os.Rename(b.file+".tmp", b.file)
 	}
-	b.mu.Unlock()
 	if err != nil {
 		log.Printf("browse: %v", err)
 	}
-	b.tidy(previewLimit)
 }
 
 // ---------- previews ----------
@@ -336,6 +349,9 @@ func (b *browser) preview(id string) string {
 	case <-ctx.Done():
 		return ""
 	}
+	// the wait for a slot does not count for the download
+	ctx, cancel = context.WithTimeout(context.Background(), callTime)
+	defer cancel()
 	if err := os.MkdirAll(b.dir, 0700); err != nil {
 		log.Printf("preview: %v", err)
 		return ""
@@ -481,8 +497,8 @@ func (b *browser) tidy(limit int64) {
 // ---------- the opened wallpaper ----------
 
 // open loads the full picture of a wallpaper that is looked at, on Wi-Fi only,
-// and gives its file. Only the last one is kept; opening another one stops a
-// download that still runs.
+// and gives its file, or stillLoading when that takes longer than the app waits.
+// Only the last one is kept; opening another one stops a download that runs.
 func (b *browser) open(id string) string {
 	if f := b.opened(id); f != "" {
 		return f
@@ -499,35 +515,51 @@ func (b *browser) open(id string) string {
 	if !onWifi() {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), callTime)
-	defer cancel()
 	b.mu.Lock()
+	if b.openID != id || b.openDone == nil {
+		b.startOpen(e)
+	}
+	done := b.openDone
+	b.mu.Unlock()
+	select {
+	case <-done:
+		return b.opened(id)
+	case <-time.After(b.patience):
+		return stillLoading
+	}
+}
+
+// startOpen begins the download of the full picture and stops an earlier one.
+// The caller holds mu.
+func (b *browser) startOpen(e entry) {
 	if b.stopOpen != nil {
 		b.stopOpen()
 	}
-	b.stopOpen = cancel
-	old := b.openFile
-	b.openID, b.openFile = id, ""
-	b.mu.Unlock()
-	if old != "" {
-		os.Remove(old)
+	if b.openFile != "" {
+		os.Remove(b.openFile)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), openTime)
+	done := make(chan struct{})
+	b.stopOpen, b.openID, b.openFile, b.openDone = cancel, e.ID, "", done
 	// a name of its own, as the same wallpaper can be opened twice
-	file := filepath.Join(b.openDir, fmt.Sprintf("open-%s-%06x%s", id, rand.Intn(1<<24), e.ext()))
-	if err := fetchFile(ctx, e.Path, file, maxFileBytes); err != nil {
-		if !errors.Is(ctx.Err(), context.Canceled) {
-			log.Printf("open %s: %v", id, err)
+	file := filepath.Join(b.openDir, fmt.Sprintf("open-%s-%06x%s", e.ID, rand.Intn(1<<24), e.ext()))
+	go func() {
+		defer cancel()
+		err := fetchFile(ctx, e.Path, file, maxFileBytes)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		defer close(done)
+		if b.openDone != done { // another one was opened meanwhile
+			os.Remove(file)
+			return
 		}
-		return ""
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if ctx.Err() != nil || b.openID != id || b.openFile != "" {
-		os.Remove(file) // another one was opened meanwhile
-		return ""
-	}
-	b.openFile = file
-	return file
+		b.openDone = nil
+		if err != nil {
+			log.Printf("open %s: %v", e.ID, err)
+			return
+		}
+		b.openFile = file
+	}()
 }
 
 // opened gives the full picture if this wallpaper is the one opened last.
