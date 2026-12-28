@@ -29,7 +29,8 @@ keeps favorites and history. Made for Jolla phones.
 rm -rf %{buildroot}
 install -D -m 755 %{_sourcedir}/sfwallhaven %{buildroot}/usr/bin/sfwallhaven
 install -D -m 644 %{_sourcedir}/sfwallhaven.service %{buildroot}/usr/lib/systemd/user/sfwallhaven.service
-install -D -m 644 %{_sourcedir}/sfwallhaven.qml %{buildroot}/usr/share/sfwallhaven/qml/sfwallhaven.qml
+install -d -m 755 %{buildroot}/usr/share/sfwallhaven/qml
+install -m 644 %{_sourcedir}/*.qml %{buildroot}/usr/share/sfwallhaven/qml/
 install -m 644 %{_sourcedir}/icon.png %{buildroot}/usr/share/sfwallhaven/icon.png
 install -D -m 644 %{_sourcedir}/sfwallhaven.desktop %{buildroot}/usr/share/applications/sfwallhaven.desktop
 install -D -m 755 %{_sourcedir}/sfupdate-check %{buildroot}/usr/libexec/%{name}/sfupdate-check

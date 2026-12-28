@@ -56,6 +56,39 @@ ApplicationWindow {
             function() { lastMessage = "No answer from the Wallhaven service, try again" })
     }
 
+    // for the pages in files of their own
+    readonly property string currentId: stId.value
+    readonly property string serviceError: stError.value
+
+    // files with saved previews by wallpaper id, as the service named them
+    property var previewFiles: ({})
+    signal previewReady(string wid, string file)
+
+    function wantPreview(wid) {
+        service.typedCall("Preview", [{ "type": "s", "value": wid }], function(file) {
+            if (file !== "")
+                previewFiles[wid] = file
+            else
+                delete previewFiles[wid]
+            previewReady(wid, file)
+        }, function() {})
+    }
+    function browse(page, seed, onDone) {
+        service.typedCall("Browse", [{ "type": "i", "value": page }, { "type": "s", "value": seed }],
+            function(json) {
+                var answer = null
+                try { answer = JSON.parse(json) } catch (err) {}
+                onDone(answer)
+            }, function() { onDone(null) })
+    }
+    function openFull(wid, onDone) {
+        service.typedCall("Open", [{ "type": "s", "value": wid }], onDone, function() {})
+    }
+    function openOnWallhaven(wid) {
+        if (/^[A-Za-z0-9]+$/.test(wid))
+            Qt.openUrlExternally("https://wallhaven.cc/w/" + wid)
+    }
+
     function bit(s, i) { return s.length === 3 && s.charAt(i) === "1" }
     function setBit(cv, i, on) {
         var s = (cv.value + "").length === 3 ? cv.value + "" : "100"
@@ -96,7 +129,7 @@ ApplicationWindow {
             }
             MenuItem {
                 text: "Open on Wallhaven"
-                onClicked: if (/^[A-Za-z0-9]+$/.test(wid)) Qt.openUrlExternally("https://wallhaven.cc/w/" + wid)
+                onClicked: openOnWallhaven(wid)
             }
         }
     }
@@ -118,6 +151,10 @@ ApplicationWindow {
                     MenuItem {
                         text: "History"
                         onClicked: pageStack.push(listPage, { "mode": "History" })
+                    }
+                    MenuItem {
+                        text: "Browse"
+                        onClicked: pageStack.push(Qt.resolvedUrl("BrowsePage.qml"), { "app": app })
                     }
                     MenuItem {
                         text: "Next wallpaper"
@@ -449,6 +486,7 @@ ApplicationWindow {
         Page {
             id: lp
             property string mode: "History"
+            property var window: app
             property bool loading: true
             allowedOrientations: Orientation.All
 
@@ -462,7 +500,7 @@ ApplicationWindow {
                         var list = JSON.parse(json) || []
                         for (var i = 0; i < list.length; i++) {
                             var e = list[i]
-                            listModel.append({ "wid": e.id, "thumb": e.thumb || "", "res": e.res || "",
+                            listModel.append({ "wid": e.id, "res": e.res || "",
                                                "time": e.time || "", "url": e.url || "", "fav": !!e.fav })
                         }
                     } catch (err) {
@@ -493,16 +531,14 @@ ApplicationWindow {
                                           "after": function() { lp.reload() } })
                     menu: wallpaperMenu
 
-                    Image {
+                    Preview {
                         id: thumb
+                        app: lp.window
+                        wid: model.wid
                         x: Theme.horizontalPageMargin
                         anchors.verticalCenter: parent.verticalCenter
                         width: Theme.itemSizeExtraLarge * 0.75
                         height: Theme.itemSizeExtraLarge
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        source: model.thumb
-                        clip: true
                     }
                     Column {
                         anchors {
