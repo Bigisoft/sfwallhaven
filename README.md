@@ -14,6 +14,10 @@ sfwallhaven changes your phone's wallpaper (the home and lock screen picture, ca
 
 Everything is set in the **Wallhaven** app in your app grid. By default only safe-for-work pictures are used; mature content needs your own Wallhaven API key.
 
+<img src="docs/first-page.jpg" width="200" alt="First page with the schedule (wallpaper blurred)">
+<img src="docs/settings.jpg" width="200" alt="Search and image settings">
+<img src="docs/history.jpg" width="200" alt="History (wallpapers blurred)">
+
 ## Install
 
 1. On your Jolla phone, allow apps from outside the Jolla Store: **Settings > Security > Untrusted software** and turn it on.
