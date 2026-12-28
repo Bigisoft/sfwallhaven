@@ -41,7 +41,7 @@ Then open **Wallhaven** from the app grid and choose a schedule.
   - minimum resolution and portrait only;
   - an optional API key for Sketchy/NSFW content.
 - Pre-download: keeps 0, 1, 3 or 5 images ready, downloaded on Wi-Fi only, so changes are instant and cost no mobile data. The queue is refilled from scratch when the search settings change.
-- Browse: pages of previews that match the search settings, loaded as you scroll. Tap one to see it larger, use it, add it to the favorites or never see it again. The first page is loaded ahead on Wi-Fi (unless pre-download is off), and the full picture of a wallpaper you open is loaded on Wi-Fi only.
+- Browse: pages of previews that match the search settings, loaded as you scroll. Tap one to see it larger with its tags (in the colours of Wallhaven: green, yellow for sketchy, red for NSFW), use it, add it to the favorites or never see it again. The current wallpaper and those in History and Favorites open the same way. The first page is loaded ahead on Wi-Fi (unless pre-download is off), and the full picture of a wallpaper you open is loaded on Wi-Fi only.
 - Wi-Fi only switch for live downloads and new previews.
 - Saved previews: Browse, History and Favorites show small pictures kept on the phone, at most 20 MB besides those of the history and the favorites.
 - History of the last 100 wallpapers. For each: use again, save to Gallery, favorite, block, or open on Wallhaven.
@@ -56,14 +56,14 @@ Then open **Wallhaven** from the app grid and choose a schedule.
 | Part | Where |
 |---|---|
 | `daemon/` (Go, static linux/arm64) | `/usr/bin/sfwallhaven`, run by the systemd user unit `/usr/lib/systemd/user/sfwallhaven.service` (`post-user-session.target`) |
-| `app/qml/sfwallhaven.qml` | `/usr/share/sfwallhaven/qml/`, launched with `sailfish-qml sfwallhaven` (not sandboxed) |
+| `app/qml/` | `/usr/share/sfwallhaven/qml/`, launched with `sailfish-qml sfwallhaven` (not sandboxed) |
 | `app/sfwallhaven.desktop`, `app/icon.png` | `/usr/share/applications/`, `/usr/share/sfwallhaven/` |
 
 - **Settings:** dconf `/apps/sfwallhaven/*`, written by the app and read by the service at each change.
 - **Status:** dconf `/apps/sfwallhaven/status/*`, written by the service.
-- **App to service:** session D-Bus `org.sfwallhaven` at `/org/sfwallhaven`, with methods `Next`, `Keep`, `History`, `Favorites`, `Favorite(id, on)`, `Block(id)`, `UnblockAll`, `Save(id)`, `Use(id)`, `Browse(page, seed)`, `Preview(id)` and `Open(id)`. For the methods up to `Save`, an empty id means the current wallpaper.
+- **App to service:** session D-Bus `org.sfwallhaven` at `/org/sfwallhaven`, with methods `Next`, `Keep`, `History`, `Favorites`, `Favorite(id, on)`, `Block(id)`, `UnblockAll`, `Save(id)`, `Use(id)`, `Browse(page, seed)`, `Preview(id)`, `Tags(id)` and `Open(id)`. For the methods up to `Save`, an empty id means the current wallpaper.
 - **Wallpaper:** set with `com.jolla.ambienced.setAmbience("file://...")`. The previous automatic ambience is removed with `remove(1, contentId)`.
-- **Files:** state and images live in `~/.local/share/sfwallhaven/` (`cache/` for ready images, `previews/` for small ones, `browse.json` for the first page of Browse, `favorites/`, `kept/`).
+- **Files:** state and images live in `~/.local/share/sfwallhaven/` (`cache/` for ready images, `previews/` for small ones and the tags, `browse.json` for the first page of Browse, `favorites/`, `kept/`).
 
 ### Requirements
 

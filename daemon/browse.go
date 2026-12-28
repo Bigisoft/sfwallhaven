@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math/rand"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -102,7 +104,7 @@ func newBrowser(dir, file, openDir string) *browser {
 func (b *browser) sync(st *state) {
 	lists, keep := map[string]entry{}, map[string]bool{}
 	favs, blocked := map[string]bool{}, map[string]bool{}
-	for _, l := range [][]entry{st.Queue, st.Favorites, st.Entries} {
+	for _, l := range [][]entry{st.Entries, st.Queue, st.Favorites} {
 		for _, e := range l {
 			lists[e.ID] = e
 			keep[e.ID] = true
@@ -137,10 +139,10 @@ func (b *browser) remember(list []entry) {
 func (b *browser) entry(id string) (entry, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if e, ok := b.known[id]; ok {
-		return e, true
+	if e, ok := b.lists[id]; ok {
+		return e, true // may name a file on the phone
 	}
-	e, ok := b.lists[id]
+	e, ok := b.known[id]
 	return e, ok
 }
 
@@ -339,6 +341,74 @@ func (b *browser) preview(id string) string {
 	return file
 }
 
+// tag is one tag of a wallpaper; Wallhaven colours it by its purity.
+type tag struct {
+	Name   string `json:"name"`
+	Purity string `json:"purity"` // sfw, sketchy or nsfw
+}
+
+// tags gives the tags of a wallpaper as JSON, kept beside its preview; "" when
+// they are not to be had now.
+func (b *browser) tags(id string) string {
+	if !validID.MatchString(id) {
+		return ""
+	}
+	file := filepath.Join(b.dir, id+".tags")
+	if raw, err := os.ReadFile(file); err == nil {
+		return string(raw)
+	}
+	s := loadSettings()
+	if s.wifiOnly && !onWifi() {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), callTime)
+	defer cancel()
+	list, err := loadTags(ctx, id, s.apiKey)
+	if err != nil {
+		log.Printf("tags %s: %v", id, err)
+		return ""
+	}
+	raw, _ := json.Marshal(list)
+	if err := os.MkdirAll(b.dir, 0700); err == nil {
+		// a name of its own, as two can ask at once
+		tmp := fmt.Sprintf("%s.%06x.part", file, rand.Intn(1<<24))
+		if os.WriteFile(tmp, raw, 0600) == nil {
+			_ = os.Rename(tmp, file)
+		}
+	}
+	return string(raw)
+}
+
+func loadTags(ctx context.Context, id, apiKey string) ([]tag, error) {
+	u := "https://wallhaven.cc/api/v1/w/" + id
+	if apiKey != "" {
+		u += "?" + url.Values{"apikey": {apiKey}}.Encode()
+	}
+	resp, err := get(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var r struct {
+		Data struct {
+			Tags []tag `json:"tags"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&r); err != nil {
+		return nil, fmt.Errorf("bad answer from Wallhaven: %v", err)
+	}
+	out := []tag{}
+	for _, t := range r.Data.Tags {
+		if t.Purity != "sfw" && t.Purity != "sketchy" && t.Purity != "nsfw" {
+			t.Purity = ""
+		}
+		if t.Name != "" {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
 // tidy drops the previews unused for longest until the rest fits into limit.
 // Those of history, favorites and the ready page stay and are not counted.
 func (b *browser) tidy(limit int64) {
@@ -357,6 +427,18 @@ func (b *browser) tidy(limit int64) {
 	if err != nil {
 		return
 	}
+	// tags whose preview is gone go too
+	defer func() {
+		for _, f := range list {
+			id, isTags := strings.CutSuffix(f.Name(), ".tags")
+			if !isTags || keep[id] {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(b.dir, id+".jpg")); err != nil {
+				os.Remove(filepath.Join(b.dir, f.Name()))
+			}
+		}
+	}()
 	var files []os.FileInfo
 	var total int64
 	for _, f := range list {
@@ -390,13 +472,16 @@ func (b *browser) open(id string) string {
 		return f
 	}
 	e, ok := b.entry(id)
-	if !ok || !validID.MatchString(id) || !onWifi() {
+	if !ok || !validID.MatchString(id) {
 		return ""
 	}
 	if e.File != "" {
 		if _, err := os.Stat(e.File); err == nil {
 			return e.File
 		}
+	}
+	if !onWifi() {
+		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTime)
 	defer cancel()

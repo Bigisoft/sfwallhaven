@@ -25,7 +25,8 @@ type fakeWeb struct {
 	last   int
 	fail   int // status to answer with, 0 = fine
 	bad    bool
-	thumbs int // bytes added to a preview
+	thumbs int    // bytes added to a preview
+	tags   string // the tags of every wallpaper, as JSON
 	hold   chan struct{}
 }
 
@@ -35,6 +36,8 @@ func (f *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
 	if strings.Contains(r.URL.Path, "/search") {
 		kind = "search"
 		f.seeds = append(f.seeds, r.URL.Query().Get("seed"))
+	} else if strings.Contains(r.URL.Path, "/api/v1/w/") {
+		kind = "info"
 	} else if strings.HasPrefix(r.URL.Host, "th.") {
 		kind = "thumb"
 	}
@@ -46,6 +49,8 @@ func (f *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
 		var res searchResult
 		res.Data, res.Meta.LastPage = f.items, f.last
 		body, _ = json.Marshal(res)
+	case kind == "info":
+		body = []byte(`{"data":{"tags":` + f.tags + `}}`)
 	case bad:
 		body = []byte("<html>not a picture</html>")
 	default:
@@ -390,5 +395,68 @@ func TestFetchUsesTheOpenedPicture(t *testing.T) {
 	}
 	if _, err := os.Stat(dst); err != nil || web.count("full") != 1 {
 		t.Errorf("%v, loaded %d times", err, web.count("full"))
+	}
+}
+
+func TestTagsAreKept(t *testing.T) {
+	b, web := setup(t, "aa1")
+	web.tags = `[{"name":"forest","purity":"sfw"},{"name":"thigh strap","purity":"sketchy"},{"name":"odd","purity":"<b>"},{"name":"","purity":"sfw"}]`
+	want := `[{"name":"forest","purity":"sfw"},{"name":"thigh strap","purity":"sketchy"},{"name":"odd","purity":""}]`
+	if got := b.tags("aa1"); got != want {
+		t.Fatalf("got %s", got)
+	}
+	onWifi = func() bool { return false }
+	set("wifionly", "true")
+	if got := b.tags("aa1"); got != want || web.count("info") != 1 {
+		t.Errorf("saved tags must be used again, got %s after %d requests", got, web.count("info"))
+	}
+	if b.tags("bb2") != "" || b.tags("../aa1") != "" || web.count("info") != 1 {
+		t.Error("nothing may be asked over mobile data or for a bad id")
+	}
+}
+
+func TestTagsNoneIsAnAnswerAndAFailureIsNot(t *testing.T) {
+	b, web := setup(t)
+	web.tags = `[]`
+	if got := b.tags("aa1"); got != "[]" {
+		t.Errorf("got %q", got)
+	}
+	web.fail = 429
+	if got := b.tags("bb2"); got != "" {
+		t.Errorf("got %q", got)
+	}
+	web.fail = 0
+	if got := b.tags("bb2"); got != "[]" {
+		t.Errorf("a failure was kept: %q", got)
+	}
+}
+
+func TestTidyDropsTagsWithTheirPreview(t *testing.T) {
+	b, _ := setup(t)
+	_ = os.MkdirAll(b.dir, 0700)
+	for _, f := range []string{"p0.jpg", "p0.tags", "p1.jpg", "p1.tags", "p2.tags", "p3.tags"} {
+		_ = os.WriteFile(filepath.Join(b.dir, f), make([]byte, 1000), 0600)
+	}
+	b.sync(&state{Entries: []entry{{ID: "p0"}, {ID: "p3"}}})
+	b.tidy(0)
+	var left []string
+	files, _ := os.ReadDir(b.dir)
+	for _, f := range files {
+		left = append(left, f.Name())
+	}
+	if s := strings.Join(left, " "); s != "p0.jpg p0.tags p3.tags" {
+		t.Errorf("left %q", s)
+	}
+}
+
+func TestOpenUsesAFavoriteOnThePhone(t *testing.T) {
+	b, web := setup(t, "aa1")
+	b.page(1, "")
+	file := filepath.Join(t.TempDir(), "fav.jpg")
+	_ = os.WriteFile(file, picture(), 0600)
+	fav := entry{ID: "aa1", File: file}
+	b.sync(&state{Favorites: []entry{fav}, Entries: []entry{{ID: "aa1"}}})
+	if got := b.open("aa1"); got != file || web.count("full") != 0 {
+		t.Errorf("got %q after %d downloads", got, web.count("full"))
 	}
 }

@@ -865,7 +865,10 @@ func (d *daemon) apply(e entry, file string) error {
 	d.st.save()
 	d.publish()
 	log.Printf("wallpaper %s applied (ambience %d)", e.ID, id)
-	go d.br.preview(e.ID) // for the history
+	go func() { // for the history and the first page
+		d.br.preview(e.ID)
+		d.br.tags(e.ID)
+	}()
 
 	// drop the previous automatic ambience unless it was kept
 	if !prev.Kept && prev.AmbienceID != 0 && prev.AmbienceID != id {
@@ -1178,7 +1181,7 @@ func (i iface) Use(id string) (string, *dbus.Error) {
 	return i.start(func() (string, error) { return i.d.useEntry(id) }), nil
 }
 
-// Browse, Preview and Open do not wait for the main loop: a download there
+// Browse, Preview, Tags and Open do not wait for the main loop: a download there
 // would keep the page empty for as long as it takes.
 
 func (i iface) Browse(page int32, seed string) (string, *dbus.Error) {
@@ -1191,6 +1194,10 @@ func (i iface) Browse(page int32, seed string) (string, *dbus.Error) {
 
 func (i iface) Preview(id string) (string, *dbus.Error) {
 	return i.d.br.preview(id), nil
+}
+
+func (i iface) Tags(id string) (string, *dbus.Error) {
+	return i.d.br.tags(id), nil
 }
 
 func (i iface) Open(id string) (string, *dbus.Error) {
