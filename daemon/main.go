@@ -5,11 +5,13 @@
 //
 // Features: history, favorites (stored locally, can be the only source),
 // blocking (ids and excluded tags) and pre-download of the next images on
-// Wi-Fi so changes are instant and cost no mobile data.
+// Wi-Fi so changes are instant and cost no mobile data. browse.go adds pages
+// of previews to choose from.
 package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +59,8 @@ var (
 	favDir      = filepath.Join(dataDir, "favorites")
 	keptDir     = filepath.Join(dataDir, "kept")
 	stateFile   = filepath.Join(dataDir, "state.json")
+	previewDir  = filepath.Join(dataDir, "previews")
+	browseFile  = filepath.Join(dataDir, "browse.json")
 	picturesDir = filepath.Join(home, "Pictures", "Wallhaven")
 )
 
@@ -414,12 +418,17 @@ type wallpaper struct {
 	DimY       int    `json:"dimension_y"`
 	FileType   string `json:"file_type"`
 	Thumbs     struct {
-		Large string `json:"large"`
+		Large    string `json:"large"`
+		Original string `json:"original"` // small too, but not cropped
 	} `json:"thumbs"`
 }
 
 func (w wallpaper) entry() entry {
-	return sanitize(entry{ID: w.ID, Thumb: w.Thumbs.Large, Path: w.Path, URL: w.URL, Res: w.Resolution, Type: w.FileType})
+	thumb := w.Thumbs.Original
+	if thumb == "" {
+		thumb = w.Thumbs.Large
+	}
+	return sanitize(entry{ID: w.ID, Thumb: thumb, Path: w.Path, URL: w.URL, Res: w.Resolution, Type: w.FileType})
 }
 
 // sanitize blanks any link that is not https on wallhaven.cc; the page link
@@ -471,11 +480,11 @@ type waitError struct {
 
 func (e *waitError) Error() string { return e.msg }
 
-func get(u string) (*http.Response, error) {
+func get(ctx context.Context, u string) (*http.Response, error) {
 	if pu, err := url.Parse(u); err != nil || !allowedURL(pu) {
 		return nil, errors.New("refused a download outside wallhaven.cc")
 	}
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -501,15 +510,30 @@ func get(u string) (*http.Response, error) {
 	return resp, nil
 }
 
-func search(s settings, page int, seed string) (*searchResult, error) {
-	q := s.query
-	for _, t := range strings.Split(s.exclude, ",") {
-		if t = strings.TrimSpace(t); t != "" {
-			q += " -" + strings.ReplaceAll(t, " ", "")
-		}
+// searchText joins the search words and the tags to leave out. Wallhaven takes
+// a tag of several words only in quotes; without them it is not left out.
+func searchText(query, exclude string) string {
+	parts := []string{}
+	if q := strings.TrimSpace(query); q != "" {
+		parts = append(parts, q)
 	}
+	for _, t := range strings.Split(exclude, ",") {
+		t = strings.TrimSpace(strings.ReplaceAll(t, `"`, ""))
+		t = strings.TrimSpace(strings.TrimLeft(t, "-#"))
+		if t == "" {
+			continue
+		}
+		if strings.ContainsAny(t, " ():") {
+			t = `"` + t + `"`
+		}
+		parts = append(parts, "-"+t)
+	}
+	return strings.Join(parts, " ")
+}
+
+func search(ctx context.Context, s settings, page int, seed string) (*searchResult, error) {
 	v := url.Values{}
-	v.Set("q", strings.TrimSpace(q))
+	v.Set("q", searchText(s.query, s.exclude))
 	v.Set("categories", s.categories)
 	v.Set("purity", s.purity)
 	v.Set("sorting", s.sorting)
@@ -529,7 +553,7 @@ func search(s settings, page int, seed string) (*searchResult, error) {
 		v.Set("apikey", s.apiKey)
 	}
 	v.Set("page", strconv.Itoa(page))
-	resp, err := get("https://wallhaven.cc/api/v1/search?" + v.Encode())
+	resp, err := get(ctx, "https://wallhaven.cc/api/v1/search?"+v.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -545,7 +569,7 @@ func search(s settings, page int, seed string) (*searchResult, error) {
 // preferring ones never shown before.
 func pick(s settings, st *state) (*wallpaper, error) {
 	seed := fmt.Sprintf("%06x", rand.Intn(1<<24))
-	r, err := search(s, 1, seed)
+	r, err := search(context.Background(), s, 1, seed)
 	if err != nil {
 		return nil, err
 	}
@@ -558,7 +582,7 @@ func pick(s settings, st *state) (*wallpaper, error) {
 			maxPage = 5
 		}
 		if p := 1 + rand.Intn(maxPage); p > 1 {
-			if r2, err := search(s, p, ""); err == nil && len(r2.Data) > 0 {
+			if r2, err := search(context.Background(), s, p, ""); err == nil && len(r2.Data) > 0 {
 				r = r2
 			}
 		}
@@ -570,7 +594,7 @@ func pick(s settings, st *state) (*wallpaper, error) {
 		if !validID.MatchString(w.ID) {
 			continue
 		}
-		if oversized(w.DimX, w.DimY) || (s.portrait && w.DimY <= w.DimX) || w.ID == st.ID || contains(st.Blocked, w.ID) || find(st.Queue, w.ID) >= 0 {
+		if !suits(w, s) || w.ID == st.ID || contains(st.Blocked, w.ID) || find(st.Queue, w.ID) >= 0 {
 			continue
 		}
 		if !contains(st.Seen, w.ID) {
@@ -586,6 +610,11 @@ func pick(s settings, st *state) (*wallpaper, error) {
 	return nil, errors.New("no new wallpapers match these settings")
 }
 
+// suits tells whether a wallpaper fits the settings the search cannot check.
+func suits(w *wallpaper, s settings) bool {
+	return !oversized(w.DimX, w.DimY) && !(s.portrait && w.DimY <= w.DimX)
+}
+
 // oversized reports an image too large to hand to the system (0 = unknown).
 func oversized(w, h int) bool {
 	return w > maxSide || h > maxSide || w*h > maxPixels
@@ -593,16 +622,22 @@ func oversized(w, h int) bool {
 
 // download saves the full image of e to dst.
 func download(e entry, dst string) error {
-	resp, err := get(e.Path)
+	if !validID.MatchString(e.ID) {
+		return errors.New("refused an invalid wallpaper id")
+	}
+	return fetchFile(context.Background(), e.Path, dst, maxFileBytes)
+}
+
+// fetchFile saves the picture at u to dst, if it is one and at most limit bytes.
+func fetchFile(ctx context.Context, u, dst string, limit int64) error {
+	resp, err := get(ctx, u)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if !validID.MatchString(e.ID) {
-		return errors.New("refused an invalid wallpaper id")
-	}
-	if resp.ContentLength > maxFileBytes {
-		log.Printf("download %s: %d bytes, over the limit", e.ID, resp.ContentLength)
+	name := filepath.Base(dst)
+	if resp.ContentLength > limit {
+		log.Printf("download %s: %d bytes, over the limit", name, resp.ContentLength)
 		return errors.New("the image is too large")
 	}
 	tmp := dst + ".part"
@@ -610,7 +645,7 @@ func download(e entry, dst string) error {
 	if err != nil {
 		return err
 	}
-	n, err := io.Copy(f, io.LimitReader(resp.Body, maxFileBytes+1))
+	n, err := io.Copy(f, io.LimitReader(resp.Body, limit+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -618,9 +653,9 @@ func download(e entry, dst string) error {
 		os.Remove(tmp)
 		return fmt.Errorf("download failed: %v", err)
 	}
-	if n > maxFileBytes {
+	if n > limit {
 		os.Remove(tmp)
-		log.Printf("download %s: over %d bytes, dropped", e.ID, int64(maxFileBytes))
+		log.Printf("download %s: over %d bytes, dropped", name, limit)
 		return errors.New("the image is too large")
 	}
 	if !isImage(tmp) {
@@ -629,7 +664,7 @@ func download(e entry, dst string) error {
 	}
 	if err := checkSize(tmp); err != nil {
 		os.Remove(tmp)
-		log.Printf("download %s: %v", e.ID, err)
+		log.Printf("download %s: %v", name, err)
 		return errors.New("the image is too large or not a JPEG or PNG")
 	}
 	return os.Rename(tmp, dst)
@@ -681,7 +716,8 @@ func copyFile(src, dst string) error {
 // ---------- network ----------
 
 // onWifi reports whether the default route goes through a Wi-Fi interface.
-func onWifi() bool {
+// (a variable, so that tests can choose)
+var onWifi = func() bool {
 	b, err := os.ReadFile("/proc/net/route")
 	if err != nil {
 		return false
@@ -705,6 +741,7 @@ type job struct {
 type daemon struct {
 	conn *dbus.Conn
 	st   *state
+	br   *browser
 	jobs chan job
 
 	// pre-download backoff (main loop only)
@@ -742,6 +779,7 @@ func (d *daemon) status(busy bool, msg string) {
 
 func (d *daemon) publish() {
 	st := d.st
+	d.br.sync(st)
 	dconfWrite("status/id", st.ID)
 	dconfWrite("status/file", st.File)
 	if st.LastChange > 0 {
@@ -842,6 +880,10 @@ func (d *daemon) apply(e entry, file string) error {
 	d.st.save()
 	d.publish()
 	log.Printf("wallpaper %s applied (ambience %d)", e.ID, id)
+	go func() { // for the history and the first page
+		d.br.preview(e.ID)
+		d.br.tags(e.ID)
+	}()
 
 	// drop the previous automatic ambience unless it was kept
 	if !prev.Kept && prev.AmbienceID != 0 && prev.AmbienceID != id {
@@ -905,6 +947,31 @@ func (d *daemon) prefetchOne() {
 	log.Printf("pre-downloaded %s (%d ready)", e.ID, len(d.st.Queue))
 }
 
+// lookup finds a wallpaper by id, also one that was only browsed so far.
+func (d *daemon) lookup(id string) *entry {
+	if e := d.st.lookup(id); e != nil {
+		return e
+	}
+	if e, ok := d.br.entry(id); ok {
+		return &e
+	}
+	return nil
+}
+
+// fetch puts the full picture of e at dst: from the phone when it is there
+// already, else from Wallhaven.
+func (d *daemon) fetch(e entry, dst string) error {
+	for _, f := range []string{e.File, d.br.opened(e.ID)} {
+		if f != "" && copyFile(f, dst) == nil {
+			return nil
+		}
+	}
+	if loadSettings().wifiOnly && !onWifi() {
+		return errors.New("Waiting for Wi-Fi (Wi-Fi only is on)")
+	}
+	return download(e, dst)
+}
+
 // ---------- favorites, blocking, gallery ----------
 
 func (d *daemon) setFavorite(id string, on bool) (string, error) {
@@ -923,7 +990,7 @@ func (d *daemon) setFavorite(id string, on bool) (string, error) {
 	if d.st.isFav(id) {
 		return "Already a favorite", nil
 	}
-	e := d.st.lookup(id)
+	e := d.lookup(id)
 	if e == nil {
 		return "", errors.New("that wallpaper is no longer in the history")
 	}
@@ -933,7 +1000,7 @@ func (d *daemon) setFavorite(id string, on bool) (string, error) {
 	if id == d.st.ID && d.st.File != "" {
 		err = copyFile(d.st.File, f.File)
 	} else {
-		err = download(f, f.File)
+		err = d.fetch(*e, f.File)
 	}
 	if err != nil {
 		return "", err
@@ -952,6 +1019,9 @@ func (d *daemon) block(id string) (string, error) {
 	}
 	if id == "" {
 		return "", errors.New("nothing to block")
+	}
+	if !validID.MatchString(id) {
+		return "", errors.New("that is not a wallpaper")
 	}
 	if !contains(d.st.Blocked, id) {
 		d.st.Blocked = append(d.st.Blocked, id)
@@ -974,6 +1044,29 @@ func (d *daemon) block(id string) (string, error) {
 		}
 	}
 	return "Blocked, it will not be shown again", nil
+}
+
+func (d *daemon) unblock(id string) (string, error) {
+	for i, b := range d.st.Blocked {
+		if b == id {
+			d.st.Blocked = append(d.st.Blocked[:i:i], d.st.Blocked[i+1:]...)
+			d.st.save()
+			d.publish()
+			log.Printf("unblocked %s", id)
+			return "Unblocked", nil
+		}
+	}
+	return "", errors.New("that wallpaper is not blocked")
+}
+
+// blockedJSON lists the ids of the blocked wallpapers, newest first.
+func (d *daemon) blockedJSON() (string, error) {
+	out := []string{}
+	for i := len(d.st.Blocked) - 1; i >= 0; i-- {
+		out = append(out, d.st.Blocked[i])
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
 }
 
 func (d *daemon) unblockAll() (string, error) {
@@ -1026,17 +1119,12 @@ func (d *daemon) saveToGallery(id string) (string, error) {
 		}
 		return "Saved to Pictures/Wallhaven", nil
 	}
-	e := d.st.lookup(id)
+	e := d.lookup(id)
 	if e == nil {
 		return "", errors.New("that wallpaper is no longer in the history")
 	}
 	dst := filepath.Join(picturesDir, "wallhaven-"+id+e.ext())
-	if e.File != "" {
-		if err := copyFile(e.File, dst); err == nil {
-			return "Saved to Pictures/Wallhaven", nil
-		}
-	}
-	if err := download(*e, dst); err != nil {
+	if err := d.fetch(*e, dst); err != nil {
 		return "", err
 	}
 	return "Saved to Pictures/Wallhaven", nil
@@ -1046,20 +1134,13 @@ func (d *daemon) useEntry(id string) (string, error) {
 	if id == d.st.ID {
 		return "", nil
 	}
-	e := d.st.lookup(id)
+	e := d.lookup(id)
 	if e == nil {
 		return "", errors.New("that wallpaper is no longer in the history")
 	}
 	d.status(true, "")
 	file := filepath.Join(dataDir, "wallhaven-"+e.ID+e.ext())
-	var err error
-	if e.File != "" {
-		err = copyFile(e.File, file)
-	} else if loadSettings().wifiOnly && !onWifi() {
-		err = errors.New("Waiting for Wi-Fi (Wi-Fi only is on)")
-	} else {
-		err = download(*e, file)
-	}
+	err := d.fetch(*e, file)
 	if err == nil {
 		err = d.apply(*e, file)
 	}
@@ -1127,6 +1208,14 @@ func (i iface) Block(id string) (string, *dbus.Error) {
 	return i.start(func() (string, error) { return i.d.block(id) }), nil
 }
 
+func (i iface) Blocked() (string, *dbus.Error) {
+	return i.run(i.d.blockedJSON), nil
+}
+
+func (i iface) Unblock(id string) (string, *dbus.Error) {
+	return i.run(func() (string, error) { return i.d.unblock(id) }), nil
+}
+
 func (i iface) UnblockAll() (string, *dbus.Error) {
 	return i.run(i.d.unblockAll), nil
 }
@@ -1137,6 +1226,29 @@ func (i iface) Save(id string) (string, *dbus.Error) {
 
 func (i iface) Use(id string) (string, *dbus.Error) {
 	return i.start(func() (string, error) { return i.d.useEntry(id) }), nil
+}
+
+// Browse, Preview, Tags and Open do not wait for the main loop: a download there
+// would keep the page empty for as long as it takes.
+
+func (i iface) Browse(page int32, seed string) (string, *dbus.Error) {
+	if page == 1 {
+		refreshConf() // pick up a setting changed a moment ago
+	}
+	b, _ := json.Marshal(i.d.br.page(int(page), seed))
+	return string(b), nil
+}
+
+func (i iface) Preview(id string) (string, *dbus.Error) {
+	return i.d.br.preview(id), nil
+}
+
+func (i iface) Tags(id string) (string, *dbus.Error) {
+	return i.d.br.tags(id), nil
+}
+
+func (i iface) Open(id string) (string, *dbus.Error) {
+	return i.d.br.open(id), nil
 }
 
 // ---------- main ----------
@@ -1154,7 +1266,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("session bus: %v", err)
 	}
-	d := &daemon{conn: conn, st: loadState(), jobs: make(chan job, 4)}
+	d := &daemon{conn: conn, st: loadState(), jobs: make(chan job, 4),
+		br: newBrowser(previewDir, browseFile, cacheDir)}
+	d.br.sync(d.st)
 	if err := conn.Export(iface{d}, objPath, busName); err != nil {
 		log.Fatal(err)
 	}
@@ -1209,6 +1323,7 @@ func main() {
 			} else {
 				d.prefetchOne()
 			}
+			go d.br.prepare()
 		}
 	}
 }

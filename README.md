@@ -10,13 +10,16 @@ sfwallhaven changes your phone's wallpaper (the home and lock screen picture, ca
 - Pick what you like: search words, categories, sorting such as random or most popular, and portrait pictures that fit the phone.
 - It downloads the next pictures in advance on Wi-Fi, so changes are instant and use no mobile data.
 - Keep the ones you love: favorite them, save them to your Gallery, or keep one as a permanent ambience.
+- Browse small previews and choose the next wallpaper yourself, or leave out pictures with certain tags.
 - Never see a picture again with one tap, and browse your last 100 wallpapers.
 
 Everything is set in the **Wallhaven** app in your app grid. By default only safe-for-work pictures are used; mature content needs your own Wallhaven API key.
 
-<img src="docs/first-page.jpg" width="200" alt="First page with the schedule (wallpaper blurred)">
-<img src="docs/settings.jpg" width="200" alt="Search and image settings">
-<img src="docs/history.jpg" width="200" alt="History (wallpapers blurred)">
+<img src="docs/first-page.jpg" width="160" alt="First page (wallpaper blurred)">
+<img src="docs/browse.jpg" width="160" alt="Browse (wallpapers blurred)">
+<img src="docs/wallpaper.jpg" width="160" alt="A wallpaper with its tags (blurred)">
+<img src="docs/pictures.jpg" width="160" alt="Which pictures to take, with the tags left out">
+<img src="docs/history.jpg" width="160" alt="History (wallpapers blurred)">
 
 ## Install
 
@@ -41,10 +44,12 @@ Then open **Wallhaven** from the app grid and choose a schedule.
   - minimum resolution and portrait only;
   - an optional API key for Sketchy/NSFW content.
 - Pre-download: keeps 0, 1, 3 or 5 images ready, downloaded on Wi-Fi only, so changes are instant and cost no mobile data. The queue is refilled from scratch when the search settings change.
-- Wi-Fi only switch for live downloads.
+- Browse: pages of previews that match the search settings, loaded as you scroll. Tap one to see it larger with its tags (in the colours of Wallhaven: green, yellow for sketchy, red for NSFW), use it, add it to the favorites or never see it again. Tap a tag to leave out wallpapers that have it; Pictures lists the tags that are left out, a tap allows one again. The current wallpaper and those in History and Favorites open the same way. The first page is loaded ahead on Wi-Fi (unless pre-download is off), and the full picture of a wallpaper you open is loaded on Wi-Fi only.
+- Wi-Fi only switch for live downloads and new previews.
+- Saved previews: Browse, History and Favorites show small pictures kept on the phone, at most 20 MB besides those of the history and the favorites.
 - History of the last 100 wallpapers. For each: use again, save to Gallery, favorite, block, or open on Wallhaven.
 - Favorites: stored locally. "Source: Favorites only" rotates through them without any downloads.
-- Blocking: "Never show again" per wallpaper, plus "Unblock all".
+- Blocking: "Never show again" per wallpaper. Settings > Blocked wallpapers lists them with previews, to unblock single ones or all.
 - Keep as ambience: keeps the current image as a permanent, favorite ambience.
 - Save to Gallery: copies the image to `~/Pictures/Wallhaven`.
 - App cover actions: favorite and next.
@@ -54,14 +59,14 @@ Then open **Wallhaven** from the app grid and choose a schedule.
 | Part | Where |
 |---|---|
 | `daemon/` (Go, static linux/arm64) | `/usr/bin/sfwallhaven`, run by the systemd user unit `/usr/lib/systemd/user/sfwallhaven.service` (`post-user-session.target`) |
-| `app/qml/sfwallhaven.qml` | `/usr/share/sfwallhaven/qml/`, launched with `sailfish-qml sfwallhaven` (not sandboxed) |
+| `app/qml/` | `/usr/share/sfwallhaven/qml/`, launched with `sailfish-qml sfwallhaven` (not sandboxed) |
 | `app/sfwallhaven.desktop`, `app/icon.png` | `/usr/share/applications/`, `/usr/share/sfwallhaven/` |
 
 - **Settings:** dconf `/apps/sfwallhaven/*`, written by the app and read by the service at each change.
 - **Status:** dconf `/apps/sfwallhaven/status/*`, written by the service.
-- **App to service:** session D-Bus `org.sfwallhaven` at `/org/sfwallhaven`, with methods `Next`, `Keep`, `History`, `Favorites`, `Favorite(id, on)`, `Block(id)`, `UnblockAll`, `Save(id)` and `Use(id)`. An empty id means the current wallpaper.
+- **App to service:** session D-Bus `org.sfwallhaven` at `/org/sfwallhaven`, with methods `Next`, `Keep`, `History`, `Favorites`, `Favorite(id, on)`, `Block(id)`, `Blocked`, `Unblock(id)`, `UnblockAll`, `Save(id)`, `Use(id)`, `Browse(page, seed)`, `Preview(id)`, `Tags(id)` and `Open(id)`. For the methods up to `Save`, an empty id means the current wallpaper.
 - **Wallpaper:** set with `com.jolla.ambienced.setAmbience("file://...")`. The previous automatic ambience is removed with `remove(1, contentId)`.
-- **Files:** state and images live in `~/.local/share/sfwallhaven/` (`cache/` for ready images, `favorites/`, `kept/`).
+- **Files:** state and images live in `~/.local/share/sfwallhaven/` (`cache/` for ready images, `previews/` for small ones and the tags, `browse.json` for the first page of Browse, `favorites/`, `kept/`).
 
 ### Requirements
 
